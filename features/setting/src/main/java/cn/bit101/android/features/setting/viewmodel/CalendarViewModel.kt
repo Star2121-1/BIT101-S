@@ -1,6 +1,8 @@
 package cn.bit101.android.features.setting.viewmodel
 
 import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,7 +23,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.io.File
 import javax.inject.Inject
 
 internal data class SettingData(
@@ -196,6 +201,81 @@ internal class CalendarViewModel @Inject constructor(
 
     fun addScheduleToSysCalendar(context: Context, schedule: CustomScheduleEntity) = withSimpleStateLiveData(addScheduleToSysCalendarStateLiveData) {
         addScheduleToSystemCalendar(context, schedule)
+    }
+
+    /** 导出课表 ICS 的状态。⚠️ 失败要**带原因** —— 响应形状没实测过，出错时得看到服务端回了什么。 */
+    internal sealed interface IcsExport {
+        object Idle : IcsExport
+        object Loading : IcsExport
+        object Done : IcsExport
+        data class Failed(val message: String) : IcsExport
+    }
+
+    val exportIcsStateLiveData = MutableLiveData<IcsExport>(IcsExport.Idle)
+
+    /**
+     * 把**服务端生成**的课表 ICS 交给系统日历。
+     *
+     * ## 为什么不自己拼 ICS
+     *
+     * 教务的节假日调整、单双周、补课这些规则官方那边已经算好了。
+     * 我们本地也有一套课表数据，但自己拼只会拼出一份对不上的日历 ——
+     * 这是个「看着能做、做了会错」的功能，所以用 `/api/jxzxehall/schedule_ics`。
+     */
+    fun exportScheduleIcs(context: Context, term: String) {
+        if (exportIcsStateLiveData.value is IcsExport.Loading) return
+        exportIcsStateLiveData.value = IcsExport.Loading
+        viewModelScope.launch(Dispatchers.IO) {
+            // ⚠️ 必须有超时：服务端要现生成整个学期的日历，慢是正常的，
+            // 但**永久转圈**是 bug（按钮会一直灰着，用户以为卡死）。
+            // 真机上第一版就是卡在 Loading 不动，所以这里兜一层。
+            val result = runCatching {
+                withTimeout(EXPORT_TIMEOUT_MS) {
+                    val bytes = loginRepo.doOperationRequiresLogin { coursesRepo.scheduleIcsFromNet(term) }
+                    openIcsInCalendarApp(context, term, bytes)
+                }
+            }
+            val state = result.fold(
+                onSuccess = { IcsExport.Done },
+                onFailure = {
+                    val message = if (it is TimeoutCancellationException) {
+                        "服务端 ${EXPORT_TIMEOUT_MS / 1000} 秒内没给出来，稍后再试"
+                    } else {
+                        it.message ?: it::class.simpleName ?: "未知错误"
+                    }
+                    // release 包日志被 strip，把失败原因落盘，方便 adb pull 出来看
+                    runCatching {
+                        val detail = "${it::class.java.name}\n${it.message}\n\n${it.stackTraceToString()}"
+                        val dir = File(context.getExternalFilesDir(null), "ics").apply { mkdirs() }
+                        File(dir, "last_error.txt").writeText(detail)
+                    }
+                    IcsExport.Failed(message)
+                },
+            )
+            exportIcsStateLiveData.postValue(state)
+        }
+    }
+
+    private companion object {
+        /** 服务端要现生成整学期日历，给足时间但不无限等。 */
+        const val EXPORT_TIMEOUT_MS = 60_000L
+    }
+
+    /** 写盘 → FileProvider → 交给能处理 `text/calendar` 的 App。 */
+    private fun openIcsInCalendarApp(context: Context, term: String, bytes: ByteArray) {
+        val dir = File(context.getExternalFilesDir(null), "ics").apply { mkdirs() }
+        val safeTerm = term.replace(Regex("[^0-9A-Za-z\\-]"), "")
+        val file = File(dir, "schedule-$safeTerm.ics")
+        file.writeBytes(bytes)
+
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "text/calendar")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // 用 chooser：就算系统没有任何日历 App 能接，至少不会静默无反应
+        context.startActivity(
+            Intent.createChooser(intent, "导入课表到日历").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     fun updateCustomSchedule(

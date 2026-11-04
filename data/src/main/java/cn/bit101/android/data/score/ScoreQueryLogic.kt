@@ -10,6 +10,9 @@ object ScoreQueryLogic {
     /** 教务服务标识：挑战的 `ready_services` 里出现它才可取数。 */
     const val SERVICE_JWB = "jwb"
 
+    /** 教学中心（课表 ICS）服务标识。 */
+    const val SERVICE_JXZ = "jxzxehall"
+
     /** 轮询间隔（网页版是 350ms，这里给宽一点）。 */
     const val POLL_INTERVAL_MS = 400L
 
@@ -25,9 +28,16 @@ object ScoreQueryLogic {
      */
     const val CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L
 
-    /** 教务服务是否就绪。 */
+    /**
+     * 教务服务是否就绪。
+     *
+     * ⚠️ 必须认**两种**服务：成绩走 [SERVICE_JWB]，课表 ICS 走 [SERVICE_JXZ]。
+     * 挑战的 `ready_services` 只回我们**申请过的**服务 —— 申请 `jxzxehall` 时
+     * 不会带 `jwb`，原来只认 `jwb` 会让 ICS 流程永远等不到「就绪」而轮询超时
+     * （POLL_MAX_ATTEMPTS × POLL_INTERVAL_MS ≈ 10s 后判失败）。
+     */
     fun isReady(readyServices: List<String>?): Boolean =
-        readyServices?.contains(SERVICE_JWB) == true
+        readyServices?.any { it == SERVICE_JWB || it == SERVICE_JXZ } == true
 
     /**
      * 挑战**被学校拒绝**（`status = failed`）。

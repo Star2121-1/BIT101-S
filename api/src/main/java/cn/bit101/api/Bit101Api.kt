@@ -2,6 +2,7 @@ package cn.bit101.api
 
 import cn.bit101.api.service.app.AppApiService
 import cn.bit101.api.service.bit101.CoursesApiService
+import cn.bit101.api.service.bit101.JxzxehallApiService
 import cn.bit101.api.service.bit101.ManageApiService
 import cn.bit101.api.service.bit101.MessageApiService
 import cn.bit101.api.service.bit101.PapersApiService
@@ -46,6 +47,9 @@ class Bit101Api internal constructor(
      * ⚠️ 旧的 `GET /scores`（业务主机）已失效（404），教务成绩改由这里转发。
      */
     val scoreQuery: ScoreQueryApiService = loginRetrofit.create()
+
+    /** 教学中心（课表 ICS 等），同样挂在认证主机上。 */
+    val jxzxehallAuth: JxzxehallApiService = loginRetrofit.create()
 
     val app: AppApiService = appRetrofit.create()
 

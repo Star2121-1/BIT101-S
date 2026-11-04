@@ -74,6 +74,18 @@ interface CoursesRepo {
     suspend fun getExamsFromNet(term: String): List<ExamScheduleEntity>
 
     /**
+     * 从服务端拿**课表的 ICS 文件**（可直接导入系统日历）。
+     *
+     * ICS 由服务端生成，我们不自己拼 —— 教务的节假日调整、单双周、补课
+     * 这些规则官方那边已经算好了，自己拼只会拼出一份对不上的日历。
+     *
+     * @param term 学期；空串表示交给服务端决定（**行为未实测**）
+     * @throws Exception 失败原因写在 message 里，且会带上服务端原文的前缀，
+     *   因为响应形状在 OpenAPI 里没有定义（`response schema` 是空的 `{}`）。
+     */
+    suspend fun scheduleIcsFromNet(term: String): ByteArray
+
+    /**
      * 更新数据库中某学期的考试安排
      */
     suspend fun saveExams(exams: List<ExamScheduleEntity>)

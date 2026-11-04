@@ -1,6 +1,7 @@
 package cn.bit101.android.data.repo
 
 import android.content.Context
+import cn.bit101.android.data.auth.BitLoginChallenge
 import cn.bit101.android.data.repo.base.ScoreRepo
 import cn.bit101.android.data.score.ScoreCachePolicy
 import cn.bit101.android.data.score.ScoreCheckStore
@@ -162,49 +163,13 @@ internal class DefaultScoreRepo @Inject constructor(
 
         return runCatching {
             val api = apiManager.api.scoreQuery
-            val start = api.start(ScoreQueryModel.Body(username = sid, password = password))
-                .body()?.detail ?: return@runCatching Query.Err(ScoreCheckStore.Code.FAILED)
-
-            val challengeId = start.challengeId ?: return@runCatching Query.Err(ScoreCheckStore.Code.FAILED)
-            val token = start.accessToken ?: return@runCatching Query.Err(ScoreCheckStore.Code.FAILED)
-
-            // ⚠️ 起挑战阶段就已经终结时**立刻返回，绝不进轮询循环**。
-            // 2026-09-27 实测：凭据不对时 `start` 直接返回 `status=failed` +
-            // `error="用户名或密码错误 [...]"`；而此前这里只拦了 `waiting_sms`，
-            // 于是会白轮询 25 次 × 400ms（10 秒空转、白打 25 个请求），
-            // 最后还把「密码错」误报成「网络失败，稍后重试」。
-            if (ScoreQueryLogic.needsSms(start.status)) {
-                return@runCatching Query.Err(ScoreCheckStore.Code.NEED_SMS, start.error)
+            // 换 token 的流程抽到 BitLoginChallenge：课表 ICS 也要走同一套，
+            // 两边的「要短信 / 密码错 / 过期」归类必须一致，不能各写一遍。
+            val auth = BitLoginChallenge.run(api, sid, password)
+            if (auth !is BitLoginChallenge.Outcome.Ok) {
+                val err = auth as BitLoginChallenge.Outcome.Err
+                return@runCatching Query.Err(err.code, err.detail)
             }
-            if (ScoreQueryLogic.isRejected(start.status)) {
-                return@runCatching Query.Err(ScoreCheckStore.Code.AUTH_FAILED, start.error)
-            }
-            if (ScoreQueryLogic.isExpired(start.status)) {
-                return@runCatching Query.Err(ScoreCheckStore.Code.TIMEOUT)
-            }
-
-            var ready = ScoreQueryLogic.isReady(start.readyServices)
-            var attempts = 0
-            while (!ready && attempts < ScoreQueryLogic.POLL_MAX_ATTEMPTS) {
-                delay(ScoreQueryLogic.POLL_INTERVAL_MS)
-                attempts++
-                val status = api.poll(challengeId, token).body()
-                    ?: return@runCatching Query.Err(ScoreCheckStore.Code.FAILED)
-                ready = ScoreQueryLogic.isReady(status.readyServices)
-                if (ready) break
-                // 要短信验证（后台没交互通道）→ 明确记下来
-                if (ScoreQueryLogic.needsSms(status.status)) {
-                    return@runCatching Query.Err(ScoreCheckStore.Code.NEED_SMS, status.error)
-                }
-                // 被拒 / 过期 → 终结，同样要把服务端原因带回去
-                if (ScoreQueryLogic.isRejected(status.status)) {
-                    return@runCatching Query.Err(ScoreCheckStore.Code.AUTH_FAILED, status.error)
-                }
-                if (ScoreQueryLogic.isExpired(status.status)) {
-                    return@runCatching Query.Err(ScoreCheckStore.Code.TIMEOUT, status.error)
-                }
-            }
-            if (!ready) return@runCatching Query.Err(ScoreCheckStore.Code.TIMEOUT)
 
             // ⚠️ `detail` / `detailed` 是**必须传的**：不传的话服务端不回
             // 「平均分 / 班级占比 / 专业占比 / 最高分」这几列，详情弹窗就没什么可看。
@@ -214,11 +179,11 @@ internal class DefaultScoreRepo @Inject constructor(
                 body = ScoreQueryModel.Body(
                     username = sid,
                     password = password,
-                    challengeId = challengeId,
+                    challengeId = auth.challengeId,
                     detail = true,
                     detailed = true,
                 ),
-                authorization = "Bearer $token",
+                authorization = "Bearer ${auth.token}",
             ).body()?.data?.takeIf { it.isJsonArray }
                 ?: return@runCatching Query.Err(ScoreCheckStore.Code.FAILED)
 
@@ -231,10 +196,10 @@ internal class DefaultScoreRepo @Inject constructor(
                         body = ScoreQueryModel.AllScoreBody(
                             username = sid,
                             password = password,
-                            challengeId = challengeId,
+                            challengeId = auth.challengeId,
                             detailed = true,
                         ),
-                        authorization = "Bearer $token",
+                        authorization = "Bearer ${auth.token}",
                     ).body()?.data?.takeIf { it.isJsonArray }
                 }.getOrNull()
                 if (all != null && ScoreLogic.rowsOf(all).isNotEmpty()) {

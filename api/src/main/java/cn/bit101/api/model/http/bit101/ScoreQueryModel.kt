@@ -41,6 +41,14 @@ class ScoreQueryModel private constructor() {
          */
         val detail: Boolean = false,
         val detailed: Boolean? = null,
+        /**
+         * 起挑战时要**预先声明**的下游服务（OpenAPI 的 `AuthStartRequest.services`）。
+         *
+         * 成绩走默认服务就够了；但教务中心（课表 ICS）那边实测**不声明就 409**
+         * （2026-11-01 真机：`/api/jxzxehall/schedule_ics` → HTTP 409 空体）。
+         * 具体服务名以挑战状态里的 `readyServices` 为准。
+         */
+        val services: List<String>? = null,
     )
 
     /**

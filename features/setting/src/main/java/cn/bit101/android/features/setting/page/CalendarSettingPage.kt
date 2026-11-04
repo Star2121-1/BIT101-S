@@ -53,6 +53,8 @@ private fun CalendarSettingPageContent(
     onGetExams: () -> Unit,
     onOpenTimeTable: () -> Unit,
     onOpenCustomSchedules: () -> Unit,
+    onExportIcs: () -> Unit,
+    isExportingIcs: Boolean,
     onToggle: (CalendarToggle, Boolean) -> Unit,
     courseColorFamily: CourseColorFamily,
     onOpenCourseColorDialog: () -> Unit,
@@ -96,6 +98,14 @@ private fun CalendarSettingPageContent(
             title = "自定义日程",
             subTitle = "点击查看所有自定义日程",
             onClick = onOpenCustomSchedules,
+        ),
+
+        SettingItemData.Button(
+            enable = !isExportingIcs,
+            title = "导出课表到日历",
+            subTitle = "把当前学期的课表导成 ICS，用系统日历或其他日历 App 打开\n" +
+                "日历由服务端生成，节假日调整与补课都已包含",
+            onClick = onExportIcs,
         ),
     )
 
@@ -424,6 +434,18 @@ internal fun CalendarSettingPage(
 
     var showCustomSchedulesDialog by rememberSaveable { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val exportIcsState by vm.exportIcsStateLiveData.observeAsState()
+
+    DisposableEffect(exportIcsState) {
+        when (val st = exportIcsState) {
+            is CalendarViewModel.IcsExport.Failed -> onSnackBar("导出失败：${st.message}")
+            is CalendarViewModel.IcsExport.Done -> onSnackBar("已生成 ICS，选一个日历 App 导入")
+            else -> Unit
+        }
+        onDispose { }
+    }
+
 
     DisposableEffect(setCurrentTermState) {
         if(setCurrentTermState is SimpleState.Success) {
@@ -495,6 +517,12 @@ internal fun CalendarSettingPage(
         onGetExams = vm::getExams,
         onOpenTimeTable = { showTimeTableDialog = true },
         onOpenCustomSchedules = { showCustomSchedulesDialog = true },
+        onExportIcs = {
+            val term = currentTerm
+            if (term == null) onSnackBar("先设置当前学期")
+            else vm.exportScheduleIcs(context, term)
+        },
+        isExportingIcs = exportIcsState is CalendarViewModel.IcsExport.Loading,
         onToggle = vm::setToggle,
         courseColorFamily = courseColorFamily,
         onOpenCourseColorDialog = { showCourseColorDialog = true },
