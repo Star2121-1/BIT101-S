@@ -64,7 +64,10 @@ internal class DefaultLibBorrowRepo @Inject constructor(
         ).execute().use { resp ->
             if (resp.isSuccessful) resp.body?.string() else null
         }
-    }.onFailure { Log.w(TAG, "GET $url 失败: ${it.message}") }.getOrNull()
+    }.onFailure {
+        // ⚠️ URL 可能带会话参数，异常可能含门户回显的学号 ⇒ 都过脱敏（release 也执行）
+        Log.w(TAG, "GET ${PiiRedact.mask(url)} 失败: ${it.message?.let(PiiRedact::mask)}")
+    }.getOrNull()
 
     override suspend fun fetchCurrent(): LibBorrowResult = fetch(LibBorrowLogic.APP_ID_CURRENT)
 
@@ -98,8 +101,9 @@ internal class DefaultLibBorrowRepo @Inject constructor(
             }
             LibBorrowResult.Ok(records)
         } catch (e: Exception) {
-            // ⚠️ 异常信息可能含门户返回的片段（含学号），脱敏后再打
-            Log.w(TAG, "fetch appId=$appId 异常: ${e.message?.take(80)}")
+            // ⚠️ 异常信息可能含门户返回的片段（含学号）。原实现只 take(80) 截断，
+            // 那是截断不是脱敏，10 位学号原样进 logcat（release 也执行）⇒ 改过 PiiRedact。
+            Log.w(TAG, "fetch appId=$appId 异常: ${e.message?.let { PiiRedact.mask(it).take(80) }}")
             LibBorrowResult.Failed(e.message ?: "未知异常")
         }
     }

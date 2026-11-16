@@ -20,9 +20,12 @@ object LogExporter {
     fun export(context: Context): File? {
         return try {
             val log = readLogcat()
+            // ⚠️ 导出前脱敏：这份文件会经系统分享发给别人，第三方/系统日志里可能带
+            // JWT / ticket / Cookie / 学号。应用自身日志已脱敏，这里是最后一道闸。
+            val safe = LogRedact.mask(log)
             val file = File(context.getExternalFilesDir("logcat"), LOG_FILE_NAME)
             file.parentFile?.mkdirs()
-            file.writeText(log)
+            file.writeText(safe)
             file
         } catch (e: Exception) {
             Log.e(TAG, "导出日志失败", e)
