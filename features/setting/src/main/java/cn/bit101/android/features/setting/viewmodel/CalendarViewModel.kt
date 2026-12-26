@@ -19,6 +19,7 @@ import cn.bit101.android.features.common.helper.withSimpleDataStateLiveData
 import cn.bit101.android.features.common.helper.withSimpleStateLiveData
 import cn.bit101.android.features.common.utils.ScheduleCreateInfo
 import cn.bit101.android.features.common.utils.addScheduleToSystemCalendar
+import cn.bit101.android.features.setting.utils.LogRedact
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -226,6 +227,8 @@ internal class CalendarViewModel @Inject constructor(
         if (exportIcsStateLiveData.value is IcsExport.Loading) return
         exportIcsStateLiveData.value = IcsExport.Loading
         viewModelScope.launch(Dispatchers.IO) {
+            // 清理旧版落在 USB MTP 可见的外部目录里的 .ics / last_error.txt
+            cleanLegacyExternalIcs(context)
             // ⚠️ 必须有超时：服务端要现生成整个学期的日历，慢是正常的，
             // 但**永久转圈**是 bug（按钮会一直灰着，用户以为卡死）。
             // 真机上第一版就是卡在 Loading 不动，所以这里兜一层。
@@ -238,21 +241,30 @@ internal class CalendarViewModel @Inject constructor(
             val state = result.fold(
                 onSuccess = { IcsExport.Done },
                 onFailure = {
-                    val message = if (it is TimeoutCancellationException) {
+                    val rawMessage = if (it is TimeoutCancellationException) {
                         "服务端 ${EXPORT_TIMEOUT_MS / 1000} 秒内没给出来，稍后再试"
                     } else {
                         it.message ?: it::class.simpleName ?: "未知错误"
                     }
-                    // release 包日志被 strip，把失败原因落盘，方便 adb pull 出来看
+                    val message = LogRedact.mask(rawMessage).take(200)
+                    // release 包日志被 strip：脱敏后的失败详情落内部 cacheDir（配 FileProvider cache-path）
                     runCatching {
-                        val detail = "${it::class.java.name}\n${it.message}\n\n${it.stackTraceToString()}"
-                        val dir = File(context.getExternalFilesDir(null), "ics").apply { mkdirs() }
+                        val detail = LogRedact.mask("${it::class.java.name}\n${it.message}\n\n${it.stackTraceToString()}")
+                        val dir = File(context.cacheDir, "ics").apply { mkdirs() }
                         File(dir, "last_error.txt").writeText(detail)
                     }
                     IcsExport.Failed(message)
                 },
             )
             exportIcsStateLiveData.postValue(state)
+        }
+    }
+
+    private fun cleanLegacyExternalIcs(context: Context) {
+        runCatching {
+            val legacyDir = File(context.getExternalFilesDir(null), "ics")
+            legacyDir.listFiles()?.forEach { file -> if (file.isFile) file.delete() }
+            legacyDir.delete()
         }
     }
 
@@ -263,7 +275,7 @@ internal class CalendarViewModel @Inject constructor(
 
     /** 写盘 → FileProvider → 交给能处理 `text/calendar` 的 App。 */
     private fun openIcsInCalendarApp(context: Context, term: String, bytes: ByteArray) {
-        val dir = File(context.getExternalFilesDir(null), "ics").apply { mkdirs() }
+        val dir = File(context.cacheDir, "ics").apply { mkdirs() }
         val safeTerm = term.replace(Regex("[^0-9A-Za-z\\-]"), "")
         val file = File(dir, "schedule-$safeTerm.ics")
         file.writeBytes(bytes)

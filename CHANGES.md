@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.1` | 12-27 | v1.12.0 后 13 个提交收口（原生成绩页+红头文件口径+CSV、ICS 导出、五档配色等）+ 出包前隐私收口：成绩诊断/ICS 改内部 cacheDir 并清旧外置残留、成绩表缓存与状态文件排除云备份、日志脱敏补短密码/中文密码/username、借阅失败原因脱敏上屏 |
 | `v1.12.0（收尾）` | 10-30 | 账号设置补「校园账号 / BIT101 社区」双连接状态、登录页文案统一（BIT101 社区 + OvO/Orz）、release 改 arm64 单架构，包体积 31.6→22.8MiB（对齐官方 1.4.6） |
 | `v1.12.0-alpha.24` | 10-26 | 补上 BIT101 降级提示：`bit101Available` + 主界面顶部横幅（服务不可用时提示「社区/成绩受影响，座位/学校正常」；正常时不渲染，零布局影响） |
 | `v1.12.0-alpha.23` | 10-26 | 登录与 BIT101 服务解耦：上游 `bit101.flwfdd.xyz` 被 WAF 封 IP / 宕机时，座位/课表等直连学校的功能仍可用，不再误判未登录、不再清座位 JWT 与监控任务；BIT101 账号改为可选能力 |
@@ -31,6 +32,23 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2026-12-27 v1.12.1：未发版 13 提交收口 + 出包前隐私修复
+
+承接 v1.12.0（`76dd44c`）之后的 13 个提交（原生成绩页替换内嵌网页、教务处红头文件绩点口径、CSV 导出、课表 ICS 导出、课表配色五档与单课改色、时间线与设置开关修复、首轮日志脱敏），本版只做**隐私加固与版本收口**，无新增模块/新顶层功能区，按规则提补丁位：`versionCode 1030 → 1031`、`versionName 1.12.0 → 1.12.1`。
+
+### 出包前隐私审查发现与修复
+1. **成绩诊断文件外置且 release 也落盘**：`DefaultScoreRepo` 把完整成绩 JSON 写到 `getExternalFilesDir(null)/score_debug*.json`（USB MTP 可见），正常「本学期空、全学年非空」分支也会写且从不清理。
+   - 新增纯函数策略 `ScoreDiagnosticPolicy`：仅 `BuildConfig.DEBUG` 写内部 `cacheDir/score_debug/`（白名单文件名）；`load()` 与 `syncAndDiff()`（12h 限频判断之前）都会清理旧版 3 个外部残留文件；非空 `all` 正常兜底分支不再落盘。
+   - `ScoreRepo.Load` / `ScoreCheckStore` 的 `detail` 统一经 `ScoreDiagnosticPolicy.cleanDetail`（学号/手机号/URL 参数/Bearer 脱敏 + 300 字限长）。
+2. **成绩表缓存与状态漏出云备份排除**：`data_extraction_rules.xml`（cloud-backup / device-transfer）与 `backup_rules.xml` 三处同步新增 `file:score_table_cache.txt`、`file:score_last_check_status` 及 `external:ics` 与旧诊断文件兜底排除。
+3. **ICS 导出外置 + 未脱敏堆栈落盘**：`.ics` 与 `last_error.txt` 改存内部 `cacheDir/ics/`，`file_paths.xml` 的 `ics` 改为 `cache-path`；`last_error.txt` 与 `IcsExport.Failed` 消息过 `LogRedact.mask`；每次导出清理旧外部 `ics/` 残留。
+4. **脱敏正则漏洞与借阅上屏**：`LogRedact.SENSITIVE_KV` 原先要求值 ≥6 个 `\w` 字符导致短密码（`password=a`）、中文密码漏网，且 `mycode=` 会误伤子串；改为键名前置 lookbehind + 非分隔符整段值 + 新增 `username`；`DefaultLibBorrowRepo` 返回 UI 的 `LibBorrowResult.Failed.reason` 补 `PiiRedact.mask` + 限长（`CampusServiceScreen` 直接展示该字段）。
+
+### 测试与守卫（先红后绿）
+- 新增 `ReleasePrivacyGuardTest`（3 项：三处 section 排除集合相等且无顶层 `<exclude>`、必需排除项齐全、`ics` 仅 `cache-path`）、`ScoreDiagnosticPolicyTest`（4 项：release 返回 null、debug 限 cacheDir 白名单、旧外部目标精确不越界、cleanDetail 脱敏限长），扩充 `LogRedactTest`（+2 项短/中文密码/username 与 `nottoken` 不误伤）。
+- 先红验证：`ReleasePrivacyGuardTest` 未改前 2 红、`LogRedactTest` 未改前新增 2 红；改后 `:data:test :features:setting:test :app:testDebugUnitTest` 全绿。
+- 干净 HEAD（`7d107ad`）全量基线 `test`：`BUILD SUCCESSFUL`，2309 tests / 0 failures / 0 errors。
 
 ## 2026-10-30 v1.12.0 收尾：账号双状态 + 登录文案统一 + arm64 体积优化
 

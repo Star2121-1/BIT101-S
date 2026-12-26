@@ -1,10 +1,12 @@
 package cn.bit101.android.data.repo
 
 import android.content.Context
+import cn.bit101.android.data.BuildConfig
 import cn.bit101.android.data.auth.BitLoginChallenge
 import cn.bit101.android.data.repo.base.ScoreRepo
 import cn.bit101.android.data.score.ScoreCachePolicy
 import cn.bit101.android.data.score.ScoreCheckStore
+import cn.bit101.android.data.score.ScoreDiagnosticPolicy
 import cn.bit101.android.data.score.ScoreLogic
 import cn.bit101.android.data.score.ScoreLogic.ScoreEntry
 import cn.bit101.android.data.score.ScoreQueryLogic
@@ -74,6 +76,7 @@ internal class DefaultScoreRepo @Inject constructor(
      * 没评教时认证主机回 `[]`，照单全收会把用户已有的成绩从页面上抹掉。
      */
     override suspend fun load(force: Boolean): ScoreRepo.Load = withContext(Dispatchers.IO) {
+        cleanLegacyExternalDumps()
         val cached = readTableCache()
         if (!ScoreCachePolicy.shouldFetch(force, cached, System.currentTimeMillis())) {
             // shouldFetch 为 false 的前提就是 cached 非空
@@ -84,12 +87,8 @@ internal class DefaultScoreRepo @Inject constructor(
             is Query.Ok -> {
                 val parsed = ScoreTable.parse(q.table)
                 if (parsed == null) {
-                    // 拿到数据却认不出表头 —— 把原文落盘一份，便于 `adb pull` 出来对形状
-                    // （外部私有目录，不参与云备份；只在出问题时写这一个文件）
-                    runCatching {
-                        java.io.File(appContext.getExternalFilesDir(null), "score_debug.json")
-                            .writeText(q.table.toString())
-                    }
+                    // 拿到数据却认不出表头 —— 仅 debug 构建把原文落到内部 cacheDir 便于排查
+                    dumpForDiagnosis("score_debug.json", q.table)
                     // 有缓存就先顶上，别让页面空着
                     cached?.let { ScoreRepo.Load.Cached(it.first, it.second, null, "教务的表格格式变了，这份是旧的") }
                         ?: ScoreRepo.Load.Malformed(q.table.toString().take(600))
@@ -109,9 +108,12 @@ internal class DefaultScoreRepo @Inject constructor(
                 }
             }
 
-            is Query.Err -> cached?.let {
-                ScoreRepo.Load.Cached(it.first, it.second, q.code, q.detail)
-            } ?: ScoreRepo.Load.Failed(q.code, q.detail)
+            is Query.Err -> {
+                val detail = ScoreDiagnosticPolicy.cleanDetail(q.detail)
+                cached?.let {
+                    ScoreRepo.Load.Cached(it.first, it.second, q.code, detail)
+                } ?: ScoreRepo.Load.Failed(q.code, detail)
+            }
         }
     }
 
@@ -203,7 +205,6 @@ internal class DefaultScoreRepo @Inject constructor(
                     ).body()?.data?.takeIf { it.isJsonArray }
                 }.getOrNull()
                 if (all != null && ScoreLogic.rowsOf(all).isNotEmpty()) {
-                    dumpForDiagnosis("score_debug_all.json", all)
                     return@runCatching Query.Ok(all)
                 }
                 // 两个接口都空 ⇒ 才是「真的没成绩」。把两份原文都留下，
@@ -216,14 +217,28 @@ internal class DefaultScoreRepo @Inject constructor(
         }.getOrElse { Query.Err(ScoreCheckStore.Code.FAILED, it.message) }
     }
 
-    /** 把原始响应写到外部私有目录，便于 `adb pull` 出来对形状（不参与云备份）。 */
+    /** 仅 debug 构建把诊断响应写到内部 cacheDir/score_debug/；release 只负责清旧残留。 */
     private fun dumpForDiagnosis(name: String, json: JsonElement) {
+        cleanLegacyExternalDumps()
+        val target = ScoreDiagnosticPolicy.debugTarget(appContext.cacheDir, BuildConfig.DEBUG, name) ?: return
         runCatching {
-            File(appContext.getExternalFilesDir(null), name).writeText(json.toString())
+            target.parentFile?.mkdirs()
+            target.writeText(json.toString())
+        }
+    }
+
+    /** 清理旧版遗留在外部私有目录（MTP 可见）的 score_debug*.json。 */
+    private fun cleanLegacyExternalDumps() {
+        runCatching {
+            val ext = appContext.getExternalFilesDir(null)
+            ScoreDiagnosticPolicy.legacyExternalTargets(ext).forEach { file ->
+                if (file.exists()) file.delete()
+            }
         }
     }
 
     override suspend fun syncAndDiff(force: Boolean): List<ScoreEntry> = withContext(Dispatchers.IO) {
+        cleanLegacyExternalDumps()
         // 限频：新流程每次都要走一遍学校登录，不能每次开 App 都来一发（撞风控）
         // ⚠️ 跳过时**不写状态** —— 否则会把上一次的真实结果覆盖成「刚检查过」，
         // 到底查成没查成谁都看不出来（启动时本来就会被调用两次）
@@ -267,7 +282,7 @@ internal class DefaultScoreRepo @Inject constructor(
     private fun record(code: ScoreCheckStore.Code, count: Int, detail: String? = null) {
         ScoreCheckStore.write(
             appContext,
-            ScoreCheckStore.Status(System.currentTimeMillis(), code, count, detail),
+            ScoreCheckStore.Status(System.currentTimeMillis(), code, count, ScoreDiagnosticPolicy.cleanDetail(detail)),
         )
     }
 

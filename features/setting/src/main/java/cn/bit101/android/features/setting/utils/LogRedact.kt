@@ -17,7 +17,7 @@ internal object LogRedact {
     private val JWT = Regex("""\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b""")
     private val BEARER = Regex("""(?i)(Bearer\s+)[\w.~\-+/=]+""")
     private val SENSITIVE_KV = Regex(
-        """((?:ticket|token|access_token|code|password|passwd|pwd|jsessionid|session)=)(ST-[\w-]+|[\w.~\-+/=]{6,})""",
+        """((?<![A-Za-z0-9_])(?:ticket|token|access_token|code|password|passwd|pwd|username|session|jsessionid)=)([^&\s"';<>]+)""",
         RegexOption.IGNORE_CASE
     )
     private val COOKIE = Regex("""(?i)((?:cookie|set-cookie)[:\s]+)([^\n\r]+)""")

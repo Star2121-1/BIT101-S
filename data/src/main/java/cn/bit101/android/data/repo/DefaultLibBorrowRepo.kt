@@ -104,7 +104,7 @@ internal class DefaultLibBorrowRepo @Inject constructor(
             // ⚠️ 异常信息可能含门户返回的片段（含学号）。原实现只 take(80) 截断，
             // 那是截断不是脱敏，10 位学号原样进 logcat（release 也执行）⇒ 改过 PiiRedact。
             Log.w(TAG, "fetch appId=$appId 异常: ${e.message?.let { PiiRedact.mask(it).take(80) }}")
-            LibBorrowResult.Failed(e.message ?: "未知异常")
+            LibBorrowResult.Failed(PiiRedact.mask(e.message ?: "未知异常").take(120))
         }
     }
 }

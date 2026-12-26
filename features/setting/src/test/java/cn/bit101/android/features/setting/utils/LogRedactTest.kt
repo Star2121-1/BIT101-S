@@ -32,6 +32,24 @@ class LogRedactTest {
     }
 
     @Test
+    fun `短密码中文密码与username整段脱敏`() {
+        val out = LogRedact.mask("login?username=1120241355&password=a&pwd=中文密&token=ab")
+        assertFalse(out.contains("1120241355"))
+        assertFalse(out.contains("password=a"))
+        assertFalse(out.contains("中文密"))
+        assertFalse(out.contains("token=ab"))
+        assertTrue(out.contains("username=***"))
+        assertTrue(out.contains("password=***"))
+    }
+
+    @Test
+    fun `形似键名的普通参数不误伤`() {
+        val out = LogRedact.mask("nottoken=abcdef&mycode=123456")
+        assertTrue(out.contains("nottoken=abcdef"))
+        assertTrue(out.contains("mycode=123456"))
+    }
+
+    @Test
     fun `无敏感内容保持不变`() {
         assertTrue(LogRedact.mask("调整主题配色").contains("调整主题配色"))
     }

@@ -31,10 +31,16 @@
     <!-- 隐私：保存的校园卡号 -->
     <exclude domain="sharedpref" path="bit101_nfc_card" />
 
-    <!-- 成绩快照：原始分数 -->
+    <!-- 成绩快照与成绩表缓存/检查状态：含原始分数或失败详情 -->
     <exclude domain="file" path="score_snapshot.json" />
-    <!-- logcat 导出 -->
+    <exclude domain="file" path="score_table_cache.txt" />
+    <exclude domain="file" path="score_last_check_status" />
+    <!-- logcat 导出、ICS 课表与旧版成绩诊断残留（新版已改存内部 cacheDir） -->
     <exclude domain="external" path="logcat" />
+    <exclude domain="external" path="ics" />
+    <exclude domain="external" path="score_debug.json" />
+    <exclude domain="external" path="score_debug_cur.json" />
+    <exclude domain="external" path="score_debug_all.json" />
 
     <!-- 数据库：课表 / DDL 缓存，联网可重建 -->
     <exclude domain="database" path="." />

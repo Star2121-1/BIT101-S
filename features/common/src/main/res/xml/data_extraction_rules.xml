@@ -63,10 +63,16 @@
         <!-- 隐私：保存的校园卡号 -->
         <exclude domain="sharedpref" path="bit101_nfc_card" />
 
-        <!-- 成绩快照：内容是 `{去重键: 成绩原文}` —— 原始分数，不能上云 -->
+        <!-- 成绩快照 / 成绩表缓存 / 检查状态：含原始分数或失败详情，不能上云 -->
         <exclude domain="file" path="score_snapshot.json" />
-        <!-- logcat 导出：里面可能有学号与请求片段 -->
+        <exclude domain="file" path="score_table_cache.txt" />
+        <exclude domain="file" path="score_last_check_status" />
+        <!-- logcat 导出、ICS 课表与旧版成绩诊断残留：可能有学号与课程信息 -->
         <exclude domain="external" path="logcat" />
+        <exclude domain="external" path="ics" />
+        <exclude domain="external" path="score_debug.json" />
+        <exclude domain="external" path="score_debug_cur.json" />
+        <exclude domain="external" path="score_debug_all.json" />
 
         <!-- 数据库：课表 / DDL / 教学调整等缓存（联网可重建），也含用户的学习数据 -->
         <exclude domain="database" path="." />
@@ -99,7 +105,13 @@
         <exclude domain="sharedpref" path="seat_widget_snapshot" />
         <exclude domain="sharedpref" path="bit101_nfc_card" />
         <exclude domain="file" path="score_snapshot.json" />
+        <exclude domain="file" path="score_table_cache.txt" />
+        <exclude domain="file" path="score_last_check_status" />
         <exclude domain="external" path="logcat" />
+        <exclude domain="external" path="ics" />
+        <exclude domain="external" path="score_debug.json" />
+        <exclude domain="external" path="score_debug_cur.json" />
+        <exclude domain="external" path="score_debug_all.json" />
         <exclude domain="database" path="." />
     </device-transfer>
 

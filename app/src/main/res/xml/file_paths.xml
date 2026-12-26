@@ -4,5 +4,5 @@
     <cache-path name="logcat_cache" path="logcat/" />
 
     <!-- 课表 ICS：交给系统日历或第三方 App 导入时用（走 FileProvider，不申请存储权限） -->
-    <external-files-path name="ics" path="ics/" />
+    <cache-path name="ics" path="ics/" />
 </paths>
