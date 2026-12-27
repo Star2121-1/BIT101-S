@@ -31,7 +31,10 @@ internal class SeatCookieJar(private val cookieManager: CookieManager) : CookieJ
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> =
-        cookieManager.cookieStore.get(uriOf(url)).map { it.toOkHttpCookie(url.host) }
+        // 单条 cookie 转换失败只跳过它自己，绝不能让整次座位请求崩掉（与 WebViewCookieSync 同一原则）；
+        // 前导点归一化见 [toOkHttpCookie]。
+        cookieManager.cookieStore.get(uriOf(url))
+            .mapNotNull { runCatching { it.toOkHttpCookie(url.host) }.getOrNull() }
 
     // ⚠️ 这里曾有 `put()`（同名覆盖写单个 cookie）与 `count()`（数 cookie 个数）。
     //    2026-09-30 的 SSO 审计把「WebView → cookie store 的同步」统一到
@@ -57,7 +60,9 @@ private fun HttpCookie.toOkHttpCookie(fallbackHost: String): Cookie =
     Cookie.Builder()
         .name(name)
         .value(value)
-        .domain(domain ?: fallbackHost)
+        // ⚠️ OkHttp 5 的 domain() 不再自动剥前导点：带 `.` 的父域 cookie（如 `.bit.edu.cn`）
+        // 会直接抛 `unexpected domain: .bit.edu.cn`（2026-12-27 座位页真机实测踩中）。
+        .domain(domain?.trimStart('.')?.takeIf { it.isNotBlank() } ?: fallbackHost)
         .path(path ?: "/")
         .apply { if (secure) secure() }
         .build()

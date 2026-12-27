@@ -110,4 +110,20 @@ class AppHttpClientsTest {
         assertFalse(SchoolDomains.isSsoDomain("bit.edu.cn"))
         assertFalse(SchoolDomains.isSsoDomain(null))
     }
+
+
+    @Test
+    fun `ssoSnapshot补充cookie带前导点时不被OkHttp丢弃`() {
+        val cm = CookieManager()
+        cm.cookieStore.add(
+            URI("https://sso.bit.edu.cn/"),
+            HttpCookie("CASTGC", "TGT-dot").apply {
+                domain = ".sso.bit.edu.cn"
+                path = "/"
+            },
+        )
+        val jar = AppHttpClients.SsoAwareCookieJar(cm)
+        val loaded = jar.loadForRequest("https://login.bit.edu.cn/authserver/login".toHttpUrl())
+        assertTrue(loaded.any { it.name == "CASTGC" && it.value == "TGT-dot" })
+    }
 }

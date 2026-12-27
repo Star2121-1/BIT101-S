@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.4` | 12-27 | 修座位页「加载校区信息失败：unexpected domain: .bit.edu.cn」——OkHttp 5 拒收带前导点 domain，SeatCookieJar 归一化 + 单条容错；`SsoAwareCookieJar` 补前导点剥除 |
 | `v1.12.3` | 12-27 | 卡/馆自愈自检修复：data 302 重试死循环谎报未登录、外域 3xx 误判掉线、弱网续期瞬断污染教务 24h 冷却、`fillMissing` 线程异常兜底 |
 | `v1.12.2` | 12-27 | 一卡通 / 图书馆登录稳定性（借鉴鸿蒙）：CAS 桥接建会话 + 失效时静默续期复用 `refreshLogin(false)`（自动路径不发短信）+ WebView cookie 只补缺不覆盖新 cookie + 302 与网络错误严格分流、卡/馆串行共享锁与需交互 5 分钟短路 |
 | `v1.12.1` | 12-27 | v1.12.0 后 13 个提交收口（原生成绩页+红头文件口径+CSV、ICS 导出、五档配色等）+ 出包前隐私收口：成绩诊断/ICS 改内部 cacheDir 并清旧外置残留、成绩表缓存与状态文件排除云备份、日志脱敏补短密码/中文密码/username、借阅失败原因脱敏上屏 |
@@ -34,6 +35,18 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2026-12-27 v1.12.4：修复座位页 `unexpected domain: .bit.edu.cn`（真机复现）
+
+现象：座位页「新建预约」报 `加载校区信息失败 / unexpected domain: .bit.edu.cn`，无法选座。
+
+根因：共享 `CookieManager` 中学校 cookie 的 `HttpCookie.domain` 带前导点（如 `.bit.edu.cn`），Java `CookieStore` 按父域规则把它匹配给 `seatlib.bit.edu.cn` 后，`SeatCookieJar.toOkHttpCookie` 原样传给 OkHttp 5 的 `Cookie.Builder.domain()` —— OkHttp 5（实测 5.3.2）不再自动剥前导点，直接抛 `IllegalArgumentException("unexpected domain: ...")`，而 `loadForRequest` 既没剥前导点也没做单条容错，导致整次加载崩溃。
+
+修复：
+- `SeatCookieJar.toOkHttpCookie` 对 `domain` 统一 `trimStart('.')`（空则回退当前 host）；`loadForRequest` 改 `mapNotNull` + 单条 `runCatching`，单条脏 cookie 不再拖垮整页。
+- `AppHttpClients.SsoAwareCookieJar` 补 CAS cookie 时也统一 `trimStart('.')`（原先 `.domain(school.domain)` 遇前导点抛异常被 `runCatching` 吞掉，静默漏带 CAS 总钥匙）。
+
+测试：`SeatCookieJarTest`（3 项，前导点与单条容错在修复前精确红出同样的 `unexpected domain`）+ `AppHttpClientsTest` 前导点补 cookie 用例（修复前红）。
 
 ## 2026-12-27 v1.12.3：卡/馆登录自愈自检修复（4 处边界 bug）
 

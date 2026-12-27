@@ -71,7 +71,8 @@ object AppHttpClients {
                         Cookie.Builder()
                             .name(school.name)
                             .value(school.value)
-                            .domain(school.domain)
+                            // OkHttp 5 不接受前导点 domain（`.sso.bit.edu.cn` 会抛异常被下方 runCatching 静默吞掉）
+                            .domain(school.domain.trimStart('.'))
                             .build()
                     }.getOrNull()
                 }
