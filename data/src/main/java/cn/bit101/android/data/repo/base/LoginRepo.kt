@@ -47,8 +47,13 @@ interface LoginRepo {
      * 静默刷新登录状态，使用已保存的学号密码重新建立学校会话与 bit101 fakeCookie。
      *
      * @param allowInteractive 是否允许弹窗请求短信验证码；OkHttp 拦截器等后台场景应传 false。
+     * @param backoffOnTransient 遇网络瞬断（[LoginRefreshResult.TRANSIENT]）是否写入全局 24h 身份冷却。
+     *   卡/馆子系统附带触发的静默续期应传 `false`，避免一次弱网抖动把教务/课表登录也冷却 24 小时。
      */
-    suspend fun refreshLogin(allowInteractive: Boolean = false): LoginRefreshResult
+    suspend fun refreshLogin(
+        allowInteractive: Boolean = false,
+        backoffOnTransient: Boolean = true,
+    ): LoginRefreshResult
 
     /**
      * 非阻塞式静默刷新：互斥锁空闲时刷新整个会话，锁被占用时立即返回 [LoginRefreshResult.BUSY]。

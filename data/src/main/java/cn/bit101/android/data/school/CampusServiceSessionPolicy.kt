@@ -23,15 +23,37 @@ object CampusServiceSessionPolicy {
         UNRECOGNIZED,
     }
 
-    fun classifyUserInfo(httpCode: Int?, body: String?): SessionState {
+    fun classifyUserInfo(httpCode: Int?, body: String?, location: String? = null): SessionState {
         if (httpCode == null) return SessionState.TRANSIENT_ERROR
-        if (httpCode in 300..399) return SessionState.LOGGED_OUT
+        if (httpCode in 300..399) {
+            return if (isPortalSessionRedirect(location)) SessionState.LOGGED_OUT else SessionState.UNRECOGNIZED
+        }
         if (httpCode !in 200..299) return SessionState.TRANSIENT_ERROR
         return when (LibBorrowLogic.isLoggedIn(body.orEmpty())) {
             true -> SessionState.LOGGED_IN
             false -> SessionState.LOGGED_OUT
             null -> if (isHtml(body)) SessionState.LOGGED_OUT else SessionState.UNRECOGNIZED
         }
+    }
+
+    /**
+     * 判断 3xx 的 `Location` 是否属于登录跳转：
+     * - 无 Location 或 `/login` 这类相对登录路径 → true（门户 XHR 302 常不带 Location）；
+     * - CAS 域（`login.bit.edu.cn` / `sso.bit.edu.cn`）→ true；
+     * - 学校其它域仅当路径含 login/cas/sso 时才算（排除 `/maintenance` 这类普通页面跳转）；
+     * - 外域、`javascript:` 等非 http(s) 地址一律 false —— 绝不因它触发密码重登。
+     */
+    fun isPortalSessionRedirect(location: String?): Boolean {
+        if (location.isNullOrBlank()) return true
+        val raw = location.trim()
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
+        if (uri.scheme != null && !uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) {
+            return false
+        }
+        val path = uri.rawPath.orEmpty().lowercase()
+        val looksLikeLogin = path.contains("login") || path.contains("cas") || path.contains("sso")
+        val host = uri.host ?: return raw.startsWith("/") && looksLikeLogin
+        return if (SchoolDomains.isSsoDomain(host)) true else SchoolDomains.isSchoolDomain(host) && looksLikeLogin
     }
 
     private fun isHtml(body: String?): Boolean =

@@ -368,6 +368,33 @@ class DefaultLoginRepoTest {
     }
 
     @Test
+    fun `refreshLogin with backoffOnTransient false skips transient cooldown but keeps wrong password cooldown`() = runBlocking {
+        loginStatus.seedLoggedIn()
+        coEvery { api.schoolLogin.login(any(), any(), any()) } throws IOException("network down")
+
+        assertEquals(
+            LoginRefreshResult.TRANSIENT,
+            repo.refreshLogin(allowInteractive = false, backoffOnTransient = false),
+        )
+        assertEquals(0L, loginStatus.identityRetryAt.get())
+        assertEquals(0, loginStatus.identityAttempts.get())
+
+        // 默认调用方（如 401 拦截器）保持原有冷却行为
+        assertEquals(LoginRefreshResult.TRANSIENT, repo.refreshLogin(allowInteractive = false))
+        assertTrue(loginStatus.identityRetryAt.get() > System.currentTimeMillis())
+
+        // 确定性密码错误即使 backoffOnTransient=false 也仍然冷却（防错密码撞库）
+        loginStatus.identityRetryAt.set(0L)
+        loginStatus.identityAttempts.set(0)
+        coEvery { api.schoolLogin.login(any(), any(), any()) } throws SsoLoginError("用户名或密码错误", code = "1030027")
+        assertEquals(
+            LoginRefreshResult.FAILED,
+            repo.refreshLogin(allowInteractive = false, backoffOnTransient = false),
+        )
+        assertTrue(loginStatus.identityRetryAt.get() > System.currentTimeMillis())
+    }
+
+    @Test
     fun `checkLogin transient failure keeps credentials`() = runBlocking {
         loginStatus.seedLoggedIn()
         coEvery { api.user.check() } returns Response.success(Unit)

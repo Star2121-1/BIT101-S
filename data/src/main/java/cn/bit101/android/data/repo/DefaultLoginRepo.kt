@@ -100,10 +100,10 @@ internal class DefaultLoginRepo @Inject constructor(
         }
     }
 
-    override suspend fun refreshLogin(allowInteractive: Boolean): LoginRefreshResult =
+    override suspend fun refreshLogin(allowInteractive: Boolean, backoffOnTransient: Boolean): LoginRefreshResult =
         withContext(Dispatchers.IO) {
             loginMutex.withLock {
-                refreshLoginLocked(allowInteractive)
+                refreshLoginLocked(allowInteractive, backoffOnTransient)
             }
         }
 
@@ -123,7 +123,10 @@ internal class DefaultLoginRepo @Inject constructor(
         }
 
     // 调用方需持有 loginMutex，避免 checkLogin 中重复加锁导致死锁
-    private suspend fun refreshLoginLocked(allowInteractive: Boolean): LoginRefreshResult {
+    private suspend fun refreshLoginLocked(
+        allowInteractive: Boolean,
+        backoffOnTransient: Boolean = true,
+    ): LoginRefreshResult {
         val sid = loginStatus.sid.get()
         val password = loginStatus.password.get()
         if (sid.isEmpty() || password.isEmpty()) {
@@ -147,7 +150,11 @@ internal class DefaultLoginRepo @Inject constructor(
         } catch (e: Exception) {
             // 只有**学校登录失败**才决定刷新结果；BIT101 的失败不参与分类。
             val result = e.classifyRefreshFailure()
-            recordIdentityFailure(result, now)
+            // 卡/馆附带触发的静默续期（backoffOnTransient=false）遇网络瞬断不污染全局 24h 身份冷却；
+            // 确定性认证失败（密码错/风控）仍照常冷却，防错密码撞库。
+            if (backoffOnTransient || result != LoginRefreshResult.TRANSIENT) {
+                recordIdentityFailure(result, now)
+            }
             return result
         }
 

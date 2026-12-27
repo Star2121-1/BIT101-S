@@ -50,6 +50,33 @@ class CampusServiceSessionPolicyTest {
     }
 
     @Test
+    fun `302跳转只有指向学校或相对路径才判掉线外域跳转发UNRECOGNIZED`() {
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(302, "", "https://login.bit.edu.cn/authserver/login?service=x"),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(302, "", "/login"),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(302, "", null),
+        )
+        // 外域或非登录跳转绝不能触发密码重登
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.UNRECOGNIZED,
+            CampusServiceSessionPolicy.classifyUserInfo(302, "", "https://evil.example.com/phish"),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.UNRECOGNIZED,
+            CampusServiceSessionPolicy.classifyUserInfo(301, "", "https://mylib.bit.edu.cn/maintenance"),
+        )
+        assertFalse(CampusServiceSessionPolicy.isPortalSessionRedirect("https://evil.example.com/"))
+        assertFalse(CampusServiceSessionPolicy.isPortalSessionRedirect("javascript:alert(1)"))
+    }
+
+    @Test
     fun `一卡通CAS会话失效识别覆盖两个CAS域名`() {
         assertTrue(CampusServiceSessionPolicy.isCardSessionInvalid("https://sso.bit.edu.cn/cas/login?service=x"))
         assertTrue(CampusServiceSessionPolicy.isCardSessionInvalid("https://login.bit.edu.cn/authserver/login?service=x"))

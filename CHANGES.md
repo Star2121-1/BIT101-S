@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.3` | 12-27 | 卡/馆自愈自检修复：data 302 重试死循环谎报未登录、外域 3xx 误判掉线、弱网续期瞬断污染教务 24h 冷却、`fillMissing` 线程异常兜底 |
 | `v1.12.2` | 12-27 | 一卡通 / 图书馆登录稳定性（借鉴鸿蒙）：CAS 桥接建会话 + 失效时静默续期复用 `refreshLogin(false)`（自动路径不发短信）+ WebView cookie 只补缺不覆盖新 cookie + 302 与网络错误严格分流、卡/馆串行共享锁与需交互 5 分钟短路 |
 | `v1.12.1` | 12-27 | v1.12.0 后 13 个提交收口（原生成绩页+红头文件口径+CSV、ICS 导出、五档配色等）+ 出包前隐私收口：成绩诊断/ICS 改内部 cacheDir 并清旧外置残留、成绩表缓存与状态文件排除云备份、日志脱敏补短密码/中文密码/username、借阅失败原因脱敏上屏 |
 | `v1.12.0（收尾）` | 10-30 | 账号设置补「校园账号 / BIT101 社区」双连接状态、登录页文案统一（BIT101 社区 + OvO/Orz）、release 改 arm64 单架构，包体积 31.6→22.8MiB（对齐官方 1.4.6） |
@@ -33,6 +34,18 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2026-12-27 v1.12.3：卡/馆登录自愈自检修复（4 处边界 bug）
+
+自检 v1.12.2 发现并修复 4 处边界问题（纯补丁，`1033 / 1.12.3`）：
+
+1. **借阅 `data` 接口 302 死循环后谎报「未登录」且从不续期**：旧递归只看 `user-info`——当 `user-info` 仍 `LOGGED_IN` 而 `data` 子会话失效（302）时，递归既不 bootstrap 也不续期，白打 3 次同样请求后返回 `LoggedOut`。
+   - 抽出纯状态机 `LibBorrowFetchEngine`（无递归）：硬预算上限（bootstrap ≤ 2、密码续期 ≤ 1、data 恢复重取 ≤ 2）。第 1 次 data 302 主动 bootstrap、第 2 次主动静默续期；仍失败时 `user-info` 已登录则如实报 `Failed` 而非 `LoggedOut`。
+2. **任意 3xx 不看 `Location` 一律当掉线**：302 若跳向外域或维护页等非登录地址，旧逻辑会误判掉线甚至触发密码重登。新增 `isPortalSessionRedirect`：仅 CAS 域、学校域内登录路径或无 Location / 相对登录路径判会话失效；外域、`javascript:`、`/maintenance` 等不触发密码续期。
+3. **卡/馆弱网瞬断写全局 24h 身份冷却，误伤教务登录**：`LoginRepo.refreshLogin` 新增 `backoffOnTransient`（默认 `true` 保持 401 拦截器与 `checkLogin` 原行为）；卡/馆静默续期传 `false`——网络瞬断不写 24h 冷却，密码错等确定性 `FAILED` 仍照常冷却防撞库。
+4. **`WebViewCookieSync.fillMissing` 裸调 `WebCookieManager.getInstance()`**：在 `Dispatchers.IO` 线程未包 `runCatching`，现整体兜底返回 0，不影响 OkHttp 取数主流程。
+
+测试：新增 `LibBorrowFetchEngineTest`（7 项）、`isPortalSessionRedirect` 用例、`backoffOnTransient` 用例，桩下先红（8 条断言失败）后绿。
 
 ## 2026-12-27 v1.12.2：一卡通 / 图书馆登录自愈（借鉴鸿蒙会话机制）
 

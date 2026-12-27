@@ -101,9 +101,10 @@ internal class DefaultCampusCardRepo @Inject constructor(
             )
         ) return snap
 
-        // 确认落回 CAS（会话失效）才尝试静默续期（内部有 LoginRetryPolicy 24h 退避与单锁去重）
+        // 确认落回 CAS（会话失效）才尝试静默续期（内部有 LoginRetryPolicy 冷却与单锁去重；
+        // backoffOnTransient=false：弱网瞬断不把全局教务身份登录也冷却 24h）
         val renew = runCatching {
-            loginRepo.refreshLogin(allowInteractive = false)
+            loginRepo.refreshLogin(allowInteractive = false, backoffOnTransient = false)
         }.getOrElse {
             if (it is CancellationException) throw it
             LoginRefreshResult.TRANSIENT

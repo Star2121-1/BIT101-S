@@ -81,7 +81,9 @@ object WebViewCookieSync {
      * 把 WebView 中 [urls] 的 cookie **补缺式**同步进 [target]（不覆盖 jar 里已有的同名 cookie）。
      * @return 新补入的 cookie 条数
      */
-    fun fillMissing(target: CookieManager, urls: List<String>): Int {
+    fun fillMissing(target: CookieManager, urls: List<String>): Int = runCatching {
+        // CookieManager.getInstance() 在部分机型/后台无线程 Looper 首次调用时可能抛异常，
+        // 必须整体兜底（调用方跑在 Dispatchers.IO）：补 cookie 失败绝不能打断正常取数。
         val web = WebCookieManager.getInstance()
         var total = 0
         urls.forEach { url ->
@@ -97,8 +99,8 @@ object WebViewCookieSync {
                 }
             }
         }
-        return total
-    }
+        total
+    }.getOrDefault(0)
 
     /** 同步单个地址，返回成功的条数。 */
     private fun syncOne(
