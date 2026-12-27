@@ -1,5 +1,7 @@
 package cn.bit101.android.features.user
 
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +38,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -42,6 +48,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.view.View
 import androidx.hilt.navigation.compose.hiltViewModel
 import cn.bit101.android.data.school.LibCatalogLogic
 
@@ -62,25 +69,33 @@ fun LibCatalogSearchDialog(
     val ui by vm.ui.collectAsState()
     val expanded by vm.expanded.collectAsState()
     val copies by vm.copies.collectAsState()
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    val doSearch: () -> Unit = {
-        focusManager.clearFocus()
-        keyboardController?.hide()
-        vm.search()
-    }
-
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        // ⚠️ 必须在 Dialog 内容 lambda 内部取 LocalView / FocusManager / SoftwareKeyboardController：
+        // 在外部取到的是 Activity 的，对 Activity windowToken 收 IME 管不到弹窗独立窗口（真机已踩过）。
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+        val dialogView = LocalView.current
+        val hideKeyboard: () -> Unit = {
+            hideDialogIme(dialogView, keyboardController, focusManager)
+        }
+        val doSearch: () -> Unit = {
+            hideKeyboard()
+            vm.search()
+        }
+        val closeDialog: () -> Unit = {
+            hideKeyboard()
+            onClose()
+        }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Scaffold(
                 topBar = {
                     TopAppBar(
                         title = { Text("馆藏找书") },
                         navigationIcon = {
-                            IconButton(onClick = onClose) {
+                            IconButton(onClick = closeDialog) {
                                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                             }
                         },
@@ -88,7 +103,7 @@ fun LibCatalogSearchDialog(
                 },
             ) { padding ->
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
@@ -113,7 +128,10 @@ fun LibCatalogSearchDialog(
                         LibCatalogLogic.FIELDS.forEach { (code, label) ->
                             FilterChip(
                                 selected = fieldCode == code,
-                                onClick = { vm.onFieldChange(code) },
+                                onClick = {
+                                    hideKeyboard()
+                                    vm.onFieldChange(code)
+                                },
                                 label = { Text(label) },
                             )
                         }
@@ -157,7 +175,10 @@ fun LibCatalogSearchDialog(
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                             Column(
-                                                modifier = Modifier.fillMaxWidth().clickable { vm.toggleBook(book.recordId) },
+                                                modifier = Modifier.fillMaxWidth().clickable {
+                                                    hideKeyboard()
+                                                    vm.toggleBook(book.recordId)
+                                                },
                                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                                             ) {
                                                 Text(book.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
@@ -214,4 +235,16 @@ fun LibCatalogSearchDialog(
             }
         }
     }
+}
+
+/** 对弹窗自身 windowToken 收起输入法（Dialog 与 Activity 的 windowToken 不同）。 */
+internal fun hideDialogIme(
+    dialogView: View,
+    keyboardController: SoftwareKeyboardController?,
+    focusManager: FocusManager,
+) {
+    focusManager.clearFocus(force = true)
+    keyboardController?.hide()
+    val imm = dialogView.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.hideSoftInputFromWindow(dialogView.windowToken, 0)
 }

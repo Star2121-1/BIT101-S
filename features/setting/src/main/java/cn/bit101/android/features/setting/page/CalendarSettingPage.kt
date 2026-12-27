@@ -112,7 +112,9 @@ private fun CalendarSettingPageContent(
     val displaySettings = listOf(
         SettingItemData.Button(
             title = "课表颜色",
-            subTitle = "原版统色 / 经典 12 色 / 莫兰迪 12 色，可切换",
+            subTitle = CourseColorFamily.allFamilies
+                .filter { it.available }
+                .joinToString(" / ") { it.toCourseColorFamilyData().name } + "，可切换",
             onClick = onOpenCourseColorDialog,
             text = courseColorFamily.toCourseColorFamilyData().name,
         ),

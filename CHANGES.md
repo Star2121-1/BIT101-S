@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.6` | 12-28 | 修馆藏找书弹窗点搜索后软键盘偶发不收起（Dialog 独立 windowToken 显式收起 + force clearFocus + 结果区 imePadding，点筛选/单本/返回同样收起）；课表颜色副标题改为从配色族枚举派生（补上跟随外观、北理蓝 12 色） |
 | `v1.12.5` | 12-27 | 新增图书馆「馆藏找书」（题名/作者/ISBN/索书号检索 + 各册位置与在架状态，严格区分在架与服务台待取）；卡/馆未登录加「短信验证快速恢复」（用户主动点才触发验证，复用全局输码弹窗） |
 | `v1.12.4` | 12-27 | 修座位页「加载校区信息失败：unexpected domain: .bit.edu.cn」——OkHttp 5 拒收带前导点 domain，SeatCookieJar 归一化 + 单条容错；`SsoAwareCookieJar` 补前导点剥除 |
 | `v1.12.3` | 12-27 | 卡/馆自愈自检修复：data 302 重试死循环谎报未登录、外域 3xx 误判掉线、弱网续期瞬断污染教务 24h 冷却、`fillMissing` 线程异常兜底 |
@@ -36,6 +37,11 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2026-12-28 v1.12.6：馆藏找书键盘收起 + 课表颜色副标题补齐
+
+- 馆藏找书弹窗（独立 Dialog window）：原先仅 `clearFocus()` + `keyboardController.hide()` 收不住键盘。现统一走 `hideDialogIme`（`clearFocus(force = true)` + `keyboardController.hide()` + `InputMethodManager.hideSoftInputFromWindow(dialogView.windowToken, 0)`），其中 `LocalView` 必须在 `Dialog` 内容 lambda 内取（在外部取到的是 Activity 的 view，真机踩过一次：对 Activity token 发 hide 后 `mInputShown` 仍为 true）。搜索、重试、切换字段、展开单本、弹窗内返回全部接入；内容区加 `imePadding()`，键盘弹出期间结果也不被遮挡。
+- 设置 → 课表 → 课表颜色副标题：由 `CourseColorFamily.allFamilies.filter { it.available }` 动态拼接展示名，补齐原先漏写的「跟随外观」「北理蓝 12 色」，后续新增族也不会漏。
 
 ## 2026-12-27 v1.12.5：馆藏找书 + 卡/馆短信验证快速恢复（两个新功能）
 
