@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.5` | 12-27 | 新增图书馆「馆藏找书」（题名/作者/ISBN/索书号检索 + 各册位置与在架状态，严格区分在架与服务台待取）；卡/馆未登录加「短信验证快速恢复」（用户主动点才触发验证，复用全局输码弹窗） |
 | `v1.12.4` | 12-27 | 修座位页「加载校区信息失败：unexpected domain: .bit.edu.cn」——OkHttp 5 拒收带前导点 domain，SeatCookieJar 归一化 + 单条容错；`SsoAwareCookieJar` 补前导点剥除 |
 | `v1.12.3` | 12-27 | 卡/馆自愈自检修复：data 302 重试死循环谎报未登录、外域 3xx 误判掉线、弱网续期瞬断污染教务 24h 冷却、`fillMissing` 线程异常兜底 |
 | `v1.12.2` | 12-27 | 一卡通 / 图书馆登录稳定性（借鉴鸿蒙）：CAS 桥接建会话 + 失效时静默续期复用 `refreshLogin(false)`（自动路径不发短信）+ WebView cookie 只补缺不覆盖新 cookie + 302 与网络错误严格分流、卡/馆串行共享锁与需交互 5 分钟短路 |
@@ -35,6 +36,22 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2026-12-27 v1.12.5：馆藏找书 + 卡/馆短信验证快速恢复（两个新功能）
+
+### 1. 图书馆「馆藏找书」（`v1.12.5` 新功能区内的首个原生功能，落点在既有「校园服务 → 图书馆借阅」卡片内）
+- **接口契约（2026-12-27 实测摸清并固化）**：北理工 LSP 检索后端 `libsearch.bit.edu.cn/find/...` 是公开 REST JSON（无需登录 cookie、绝不触发 CAS/短信、纯只读检索）。⚠️ **请求必须带 `Referer: https://libsearch.bit.edu.cn/`**：实测不带 Referer 时服务端直接返回 `success=false, errCode=9999（系统访问中断）`（App 已统一补 `Origin`/`Referer` 头，并在接口拒绝时透传服务端 `message`）：
+  1. `GET /find/unify/getUnifyReruestBody?searchType=<字段码>&keyword=<kw>&matchType=01` → 参数模板（`searchField` 如 `title`，免去前端硬编码字段映射）；
+  2. `POST /find/unify/search`（body = 模板 + `groupCode="800305"` + 分页）→ `numFound` 与 `searchResult`（含 `recordId / title / author / publisher / isbn / callNo / physicalCount`）；
+  3. `POST /find/physical/groupitems`（body `{recordId, groupCode}`）→ 每册 `processType / locationName / curLocationName / locationId / curLocationId`。
+- **数据层**：`LibCatalogLogic`（纯解析 + 模型）+ `DefaultLibCatalogRepo`（用不带 cookie 的 `AppHttpClients.plain`，单册明细会话内缓存）。
+- **诚实语义**：`success=false` 或结构不认识 → 报错可重试，绝不显示成「0 本」；`processType=="在架"` 但 `curLocationId != locationId`（书被委托放在总服务台待取）**不算在原书架**，文案明确提示「当前在：××总服务台」。
+- **UI**：图书馆卡片「馆藏找书 · 查在架位置」→ 全屏搜索弹窗（`LibCatalogSearchDialog`），支持题名/作者/ISBN/索书号四字段，单本书点开展开才懒加载册次明细（不一次并发打 15 个明细请求）。
+
+### 2. 卡/馆「短信验证快速恢复」（原方案 B 的安全版）
+- 一卡通未登录区与图书馆 `LoggedOut` 区新增次级按钮「短信验证快速恢复（卡/馆通用）」。
+- **严守「不点不发短信」**：只有用户明确点击才调 `loginRepo.refreshLogin(allowInteractive = true)`（自动后台路径仍是 `allowInteractive=false` 绝不发短信）。若学校校验密码后仍要求二验，由现成的 `SmsCodeRequestHub` + `MainApp` 顶层全局 `SmsCodeDialogHost` 弹出输码框（显示脱敏手机号），用户只输验证码、不重输学号密码；成功则自动刷新卡/馆数据。
+- 结果文案纯函数 `userSmsRecoveryHint` / `shouldRefreshAfterUserSms`（区分成功/取消/冷却/网络瞬断/密码失败/忙碌），不等旧刷新结束不并发重刷。
 
 ## 2026-12-27 v1.12.4：修复座位页 `unexpected domain: .bit.edu.cn`（真机复现）
 

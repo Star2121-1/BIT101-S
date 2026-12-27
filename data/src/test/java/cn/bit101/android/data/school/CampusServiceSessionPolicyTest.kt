@@ -100,4 +100,22 @@ class CampusServiceSessionPolicyTest {
             assertFalse("不该在 $it 后自动重试", CampusServiceSessionPolicy.shouldRetryAfterRenew(it))
         }
     }
+
+
+    @Test
+    fun `用户主动短信恢复只有SUCCESS触发刷新且各分支文案不混淆`() {
+        assertTrue(CampusServiceSessionPolicy.shouldRefreshAfterUserSms(LoginRefreshResult.SUCCESS))
+        LoginRefreshResult.entries.filter { it != LoginRefreshResult.SUCCESS }.forEach {
+            assertFalse("不该在 $it 后自动刷新", CampusServiceSessionPolicy.shouldRefreshAfterUserSms(it))
+        }
+        val cool = CampusServiceSessionPolicy.userSmsRecoveryHint(LoginRefreshResult.COOLDOWN)
+        val inter = CampusServiceSessionPolicy.userSmsRecoveryHint(LoginRefreshResult.NEEDS_INTERACTIVE)
+        val trans = CampusServiceSessionPolicy.userSmsRecoveryHint(LoginRefreshResult.TRANSIENT)
+        val fail = CampusServiceSessionPolicy.userSmsRecoveryHint(LoginRefreshResult.FAILED)
+        assertTrue(cool.contains("冷却"))
+        assertTrue(inter.contains("取消") || inter.contains("未完成"))
+        assertTrue(trans.contains("网络"))
+        assertFalse(cool == inter || inter == trans || fail == inter)
+        assertTrue(CampusServiceSessionPolicy.userSmsRecoveryHint(LoginRefreshResult.SUCCESS).contains("已恢复") || CampusServiceSessionPolicy.userSmsRecoveryHint(LoginRefreshResult.SUCCESS).contains("成功"))
+    }
 }

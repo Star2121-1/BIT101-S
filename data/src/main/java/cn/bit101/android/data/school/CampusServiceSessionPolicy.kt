@@ -65,6 +65,23 @@ object CampusServiceSessionPolicy {
         return SchoolDomains.isSsoDomain(host)
     }
 
+    /**
+     * 用户主动点「短信验证快速恢复」后的结果文案与是否触发刷新（纯函数，可单测）。
+     * 与 [shouldRetryAfterRenew] 的区别：这里走 `allowInteractive=true`，
+     * 遇 `NEEDS_INTERACTIVE` 是用户没输完或取消了验证码，要如实提示，不能静默当成功。
+     */
+    fun shouldRefreshAfterUserSms(result: LoginRefreshResult): Boolean =
+        result == LoginRefreshResult.SUCCESS
+
+    fun userSmsRecoveryHint(result: LoginRefreshResult): String = when (result) {
+        LoginRefreshResult.SUCCESS -> "验证成功，已恢复登录并刷新数据"
+        LoginRefreshResult.NEEDS_INTERACTIVE -> "短信验证未完成或已取消；可重试，或点下方按钮在网页登录"
+        LoginRefreshResult.COOLDOWN -> "身份验证处于冷却期（防风控封禁），请稍后再试或改用网页登录"
+        LoginRefreshResult.TRANSIENT -> "网络不稳定，验证请求未完成，请稍后重试"
+        LoginRefreshResult.FAILED -> "账号或密码校验未通过，请在「设置 → 账号」检查密码，或用下方网页登录"
+        LoginRefreshResult.BUSY -> "另一个登录流程正在进行中，请稍后重试"
+    }
+
     /** 只有静默续期明确成功才值得重试原请求。 */
     fun shouldRetryAfterRenew(result: LoginRefreshResult): Boolean =
         result == LoginRefreshResult.SUCCESS

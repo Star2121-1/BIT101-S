@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import cn.bit101.android.data.repo.base.CampusCardRepo
 import cn.bit101.android.data.repo.base.CampusNetRepo
 import cn.bit101.android.data.repo.base.LibBorrowRepo
+import cn.bit101.android.data.repo.base.LoginRepo
+import cn.bit101.android.data.school.CampusServiceSessionPolicy
 import cn.bit101.android.data.repo.base.StudySpotRepository
 import cn.bit101.android.data.school.BalanceTrend
 import cn.bit101.android.data.school.CampusCardBalanceStore
@@ -41,6 +43,7 @@ internal class CampusServiceViewModel @Inject constructor(
     private val campusCardRepo: CampusCardRepo,
     private val campusNetRepo: CampusNetRepo,
     private val libBorrowRepo: LibBorrowRepo,
+    private val loginRepo: LoginRepo,
     private val studySpotRepository: StudySpotRepository,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
@@ -195,6 +198,44 @@ internal class CampusServiceViewModel @Inject constructor(
     /** 历史借阅（纯展示，失败不影响当前借阅）。 */
     private val _libHistory = MutableStateFlow<LibBorrowResult?>(null)
     val libHistory: StateFlow<LibBorrowResult?> = _libHistory.asStateFlow()
+
+    /** 用户主动点「短信验证快速恢复」进行中（防连点）。 */
+    private val _smsRecovering = MutableStateFlow(false)
+    val smsRecovering: StateFlow<Boolean> = _smsRecovering.asStateFlow()
+
+    /** 最近一次短信恢复的结果说明（成功/取消/冷却/网络/密码问题）。 */
+    private val _smsRecoverHint = MutableStateFlow<String?>(null)
+    val smsRecoverHint: StateFlow<String?> = _smsRecoverHint.asStateFlow()
+
+    /**
+     * **安全边界**：只有用户在界面明确点击时才调用本方法（内部才传 `allowInteractive=true`）。
+     * 若学校校验密码后仍要求短信二验，SDK 通过 `SmsCodeRequestHub` 上抛弹窗，用户只输验证码、
+     * 不重输学号密码；成功则自动刷新卡/馆数据。自动后台路径绝不调用本方法。
+     */
+    fun recoverWithSms() {
+        if (_smsRecovering.value) return
+        viewModelScope.launch {
+            _smsRecovering.value = true
+            _smsRecoverHint.value = null
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { loginRepo.refreshLogin(allowInteractive = true) }
+                        .getOrDefault(cn.bit101.android.data.repo.base.LoginRefreshResult.TRANSIENT)
+                }
+                _smsRecoverHint.value = CampusServiceSessionPolicy.userSmsRecoveryHint(result)
+                if (CampusServiceSessionPolicy.shouldRefreshAfterUserSms(result)) {
+                    // 若进页面时的自动刷新还在跑，先等它自然结束（最多等 20s），再发起新刷新，
+                    // 不硬改 _loading 标志造成两路并发写状态
+                    kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                        while (_loading.value) delay(200)
+                    }
+                    refresh()
+                }
+            } finally {
+                _smsRecovering.value = false
+            }
+        }
+    }
 
     init {
         refresh()

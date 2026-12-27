@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,6 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +72,12 @@ fun CampusServiceScreen(
     val trafficTrend by vm.trafficTrend.collectAsState()
     val libCurrent by vm.libCurrent.collectAsState()
     val libHistory by vm.libHistory.collectAsState()
+    val smsRecovering by vm.smsRecovering.collectAsState()
+    val smsRecoverHint by vm.smsRecoverHint.collectAsState()
+    var showCatalogSearch by remember { mutableStateOf(false) }
+    if (showCatalogSearch) {
+        LibCatalogSearchDialog(onClose = { showCatalogSearch = false })
+    }
 
     // 从「登录一卡通」的 WebView 返回时会重新进入组合，但 VM 保留、init 不会重跑，
     // 所以这里补一次刷新；首次进入时 init 已发起请求，被 VM 里的 _loading 守卫挡掉。
@@ -143,6 +153,21 @@ fun CampusServiceScreen(
                     ) {
                         Text(text = "登录一卡通")
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !smsRecovering,
+                        onClick = { vm.recoverWithSms() },
+                    ) {
+                        Text(text = if (smsRecovering) "验证中（若弹验证码框请输码）…" else "短信验证快速恢复（卡/馆通用）")
+                    }
+                    smsRecoverHint?.let {
+                        InfoRow(label = "验证结果", value = it, small = true)
+                    }
+                    Text(
+                        text = "仅点击后才会校验学校账号；若学校要求二次验证，只弹一次输码框，不自动发短信。",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
 
@@ -252,6 +277,17 @@ fun CampusServiceScreen(
                         ) {
                             Text(text = "登录图书馆")
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !smsRecovering,
+                            onClick = { vm.recoverWithSms() },
+                        ) {
+                            Text(text = if (smsRecovering) "验证中…" else "短信验证快速恢复（卡/馆通用）")
+                        }
+                        smsRecoverHint?.let {
+                            InfoRow(label = "验证结果", value = it, small = true)
+                        }
                     }
 
                     // ⚠️ 取不到 ≠ 没有：说「暂时取不到」，绝不说「0 本」
@@ -265,6 +301,13 @@ fun CampusServiceScreen(
                     value = "图书馆「我的借阅」（mylib.bit.edu.cn）",
                     small = true,
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showCatalogSearch = true },
+                ) {
+                    Text(text = "馆藏找书 · 查在架位置")
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
