@@ -44,6 +44,15 @@ class CampusCardLogicTest {
         assertFalse(snap.loggedIn)
     }
 
+    @Test
+    fun `重定向到 login 登录域同样判未登录`() {
+        val snap = CampusCardLogic.parse(
+            gateHtml,
+            "https://login.bit.edu.cn/authserver/login?service=https%3A%2F%2Fdkykt.info.bit.edu.cn",
+        )
+        assertFalse(snap.loggedIn)
+    }
+
     /**
      * v1.8.0 的实测 bug 回归：首页正文含「统一身份认证」文案（菜单/页脚），
      * 但**没被重定向** —— 必须判为已登录（旧版按 HTML 关键词判，误判成未登录）。

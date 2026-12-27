@@ -47,6 +47,59 @@ object WebViewCookieSync {
         return result
     }
 
+    /**
+     * 只在 jar 缺该主机可用的同名 cookie 时补入；jar 已有未过期同名 cookie 时**不动**。
+     *
+     * 为什么单开这个方法而不改 [sync]：eclass / 座位依赖 [sync] 原有的覆盖语义；
+     * 一卡通 / 图书馆的 OkHttp 会话会通过 CAS 跳转链自己刷新 cookie，若每次抓取前都用
+     * WebView 旧值覆盖，刚换的新会话立刻被顶回旧值（「时好时坏」）。
+     *
+     * 注意：`web.getCookie` 只给 `name=value` 串、不给属性，这里只在**兜底补缺失**时用
+     * 目标主机域 + `path=/` + `secure`（https 时），绝不 `remove` 已有 cookie。
+     */
+    fun putIfMissing(target: CookieManager, uri: URI, name: String, value: String): Boolean {
+        if (name.isEmpty()) return false
+        val exists = runCatching {
+            target.cookieStore.get(uri).any { it.name == name && !it.hasExpired() }
+        }.getOrDefault(false)
+        if (exists) return false
+
+        return runCatching {
+            target.cookieStore.add(
+                uri,
+                HttpCookie(name, value).apply {
+                    domain = uri.host
+                    path = "/"
+                    secure = uri.scheme.equals("https", ignoreCase = true)
+                },
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 把 WebView 中 [urls] 的 cookie **补缺式**同步进 [target]（不覆盖 jar 里已有的同名 cookie）。
+     * @return 新补入的 cookie 条数
+     */
+    fun fillMissing(target: CookieManager, urls: List<String>): Int {
+        val web = WebCookieManager.getInstance()
+        var total = 0
+        urls.forEach { url ->
+            runCatching {
+                val raw = web.getCookie(url)?.takeIf { it.isNotEmpty() } ?: return@forEach
+                val uri = URI.create(url)
+                raw.split(';').forEach { part ->
+                    val eq = part.indexOf('=')
+                    if (eq <= 0) return@forEach
+                    val name = part.substring(0, eq).trim()
+                    val value = part.substring(eq + 1).trim()
+                    if (name.isNotEmpty() && putIfMissing(target, uri, name, value)) total++
+                }
+            }
+        }
+        return total
+    }
+
     /** 同步单个地址，返回成功的条数。 */
     private fun syncOne(
         target: CookieManager,

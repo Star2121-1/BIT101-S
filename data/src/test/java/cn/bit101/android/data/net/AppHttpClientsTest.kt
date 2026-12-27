@@ -91,6 +91,15 @@ class AppHttpClientsTest {
         assertEquals(1, cookies.count { it.name == "CAS_SESSION" })
     }
 
+    @Test
+    fun `school客户端可选关闭重定向`() {
+        val cm = CookieManager()
+        assertTrue(AppHttpClients.school(cm).followRedirects)
+        assertTrue(AppHttpClients.school(cm, followRedirects = true).followRedirects)
+        assertFalse(AppHttpClients.school(cm, followRedirects = false).followRedirects)
+        assertFalse(AppHttpClients.school(cm, followRedirects = false).followSslRedirects)
+    }
+
     /** 域判据本身（与 SchoolDomainsTest 的分工：这里只测 CAS 相关的那几个）。 */
     @Test
     fun `CAS 域判据`() {

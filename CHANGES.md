@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.2` | 12-27 | 一卡通 / 图书馆登录稳定性（借鉴鸿蒙）：CAS 桥接建会话 + 失效时静默续期复用 `refreshLogin(false)`（自动路径不发短信）+ WebView cookie 只补缺不覆盖新 cookie + 302 与网络错误严格分流、卡/馆串行共享锁与需交互 5 分钟短路 |
 | `v1.12.1` | 12-27 | v1.12.0 后 13 个提交收口（原生成绩页+红头文件口径+CSV、ICS 导出、五档配色等）+ 出包前隐私收口：成绩诊断/ICS 改内部 cacheDir 并清旧外置残留、成绩表缓存与状态文件排除云备份、日志脱敏补短密码/中文密码/username、借阅失败原因脱敏上屏 |
 | `v1.12.0（收尾）` | 10-30 | 账号设置补「校园账号 / BIT101 社区」双连接状态、登录页文案统一（BIT101 社区 + OvO/Orz）、release 改 arm64 单架构，包体积 31.6→22.8MiB（对齐官方 1.4.6） |
 | `v1.12.0-alpha.24` | 10-26 | 补上 BIT101 降级提示：`bit101Available` + 主界面顶部横幅（服务不可用时提示「社区/成绩受影响，座位/学校正常」；正常时不渲染，零布局影响） |
@@ -32,6 +33,25 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2026-12-27 v1.12.2：一卡通 / 图书馆登录自愈（借鉴鸿蒙会话机制）
+
+对照鸿蒙 `CampusCardService` / `LibBorrowService` / `SsoCookieBroker` / `AutoReloginLogic` 复盘「明明登录过，卡/馆却常掉成未登录」，定位到安卓侧 5 个实证根因并收敛修复（纯既有功能补丁，提补丁位 `1032 / 1.12.2`）：
+
+### 根因与修复
+1. **图书馆掉线直接放弃自救**：旧 `DefaultLibBorrowRepo` 在 `user-info` `uid` 为空时直接 `LoggedOut`。现先走 `bootstrapFromSso`（带 CAS 域 cookie 走一次 `LOGIN_URL` 302 链再重判 `user-info`）；仍失效才调一次 `loginRepo.refreshLogin(allowInteractive = false)` 静默续期，成功完整重试一次（`MAX_DEPTH` 硬上限）。一卡通落回 CAS 域时同样调 `refreshLogin(false)` 成功后重走完整首页链一次。
+2. **WebView 旧 cookie 顶掉 OkHttp 新会话**：`WebViewCookieSync` 新增 `fillMissing` / `putIfMissing`（不 `remove` 已有 cookie、保留 https `secure` 属性；原 `sync` 语义不动以保 eclass/座位），两个 repo 改用补缺式同步。
+3. **302 与网络错误混淆导致误报「门户改版」或误撞密码重登**：`AppHttpClients.school` 增加可选 `followRedirects`（默认 `true` 不影响其它调用方），卡/馆的 `user-info` 与借阅数据接口改 `followRedirects=false`。纯策略 `CampusServiceSessionPolicy.classifyUserInfo`：302 / 200 返回 HTML 登录页 → `LOGGED_OUT`；网络异常 / 5xx → `TRANSIENT_ERROR`（**不触发密码重登**）；非 HTML 未知 JSON → `UNRECOGNIZED`。数据 200 解析失败先复查 `user-info` 会话再决定报未登录还是「门户改版」。一卡通 `CampusCardLogic.parse` 未登录域名判据补 `login.bit.edu.cn`；卡首页非 2xx 报 `failed=true` 而不是「未识别到余额」。
+4. **并发改共享 cookie jar + 需交互时重复打密码**：新增 `SchoolServiceSessionLock` 串行化卡/馆会话与取数（并发 `libCurrent`/`libHistory` 第二路直接吃第一路建好的会话）；遇 `NEEDS_INTERACTIVE` 记录时间戳，5 分钟内其它子系统不再重复发起密码登录（`shouldSkipRenewForInteractive`）。
+5. **安全红线**：自动续期只调 `refreshLogin(allowInteractive = false)`（null 短信 handler、遇短信/图形验证只回 `NEEDS_INTERACTIVE` 且不加 `identityRetryAt` 冷却）；手动「登录一卡通 / 图书馆」入口保留。
+
+### 测试（先红后绿）
+- 新增 `CampusServiceSessionPolicyTest`（5 项）、`WebViewCookieSyncTest`（2 项 JVM CookieStore 测试），扩充 `CampusCardLogicTest`（+1）、`AppHttpClientsTest`（+1）。
+- 先红验证：桩实现下 8 条断言红；补 `shouldSkipRenewForInteractive` 测试单独再红一次。全量 `test assembleRelease` **2343 条 0 失败 0 错误**。
+- 真机（红魔平板3 Pro `PDNP05J000120402`，覆盖安装 v1.12.1 → v1.12.2）：
+  - v1.12.1 实测一卡通「未登录」、图书馆「未登录图书馆」；
+  - 装 v1.12.2 后首次进详情页**无需手动 WebView 登录**即恢复：一卡通 `¥235.26`、当前在借 `0 本`、历史借阅 `1 本`；冷启动后「我」页与详情页均直接出余额；连续 2 次手动刷新结果保持一致，未触发短信验证码，登录态/课表/社区数据保留，无崩溃。
+  - 注：跨数天自然过期后的表现与 `NEEDS_INTERACTIVE` 弹窗路径（方案 B）未做长期观测。
 
 ## 2026-12-27 v1.12.1：未发版 13 提交收口 + 出包前隐私修复
 

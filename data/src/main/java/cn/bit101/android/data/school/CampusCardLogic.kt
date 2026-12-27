@@ -1,5 +1,7 @@
 package cn.bit101.android.data.school
 
+import cn.bit101.api.model.common.SchoolDomains
+
 /**
  * 一卡通首页快照的**纯解析逻辑**（便于单测，网络在 Repo 层）。
  */
@@ -15,8 +17,6 @@ object CampusCardLogic {
      */
     const val HOME_URL = "https://dkykt.info.bit.edu.cn/home/openHomePageByCas"
 
-    private const val SSO_HOST = "sso.bit.edu.cn"
-
     /**
      * 余额类字段启发式：`余额` / `过渡余额` 等 + 紧跟的金额。
      * 金额前的分隔符（HTML 标签、空白、冒号等）**不含数字**、长度限 16 ——
@@ -31,17 +31,16 @@ object CampusCardLogic {
     /**
      * 解析首页响应。
      *
-     * ⚠️ **「未登录」只看最终 URL**：未登录时服务端 302 到 CAS（`finalUrl` 主机是
-     * `sso.bit.edu.cn`）。**不能按 HTML 关键词判** —— 首页正文本身含「统一身份认证」
-     * 文案，v1.8.0 因此把已登录页误判成未登录（卡片永远显示「点开登录」）。
+     * ⚠️ **「未登录」只看最终 URL**：未登录时服务端 302 到 CAS（`finalUrl` 主机落在
+     * `sso.bit.edu.cn` 或 `login.bit.edu.cn`）。**不能按 HTML 关键词判** —— 首页正文
+     * 本身含「统一身份认证」文案，v1.8.0 因此把已登录页误判成未登录（卡片永远显示「点开登录」）。
      *
      * @param html 首页响应体（可能为空 = 网络失败）
      * @param finalUrl 跟随重定向之后的最终地址
      */
     fun parse(html: String, finalUrl: String): CampusCardSnapshot {
-        val redirectedToSso = runCatching { java.net.URI(finalUrl).host }
-            .getOrNull()
-            ?.endsWith(SSO_HOST) == true
+        val host = runCatching { java.net.URI(finalUrl).host }.getOrNull()
+        val redirectedToSso = SchoolDomains.isSsoDomain(host)
 
         val loggedIn = !redirectedToSso && html.isNotEmpty()
 

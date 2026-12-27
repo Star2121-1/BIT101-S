@@ -97,11 +97,12 @@ object AppHttpClients {
      * （`lib.bit.edu.cn/login` → `login.bit.edu.cn` → `sso.bit.edu.cn`），
      * 不跟随的话拿到的永远是登录页 —— 而表现和「没登录」一模一样，极难定位。
      */
-    fun school(cookieManager: CookieManager): OkHttpClient = OkHttpClient.Builder()
+    fun school(cookieManager: CookieManager, followRedirects: Boolean = true): OkHttpClient = OkHttpClient.Builder()
         .cookieJar(SsoAwareCookieJar(cookieManager))
         .connectTimeout(SCHOOL_CONNECT_SEC, TimeUnit.SECONDS)
         .readTimeout(SCHOOL_READ_SEC, TimeUnit.SECONDS)
-        .followRedirects(true)
+        .followRedirects(followRedirects)
+        .followSslRedirects(followRedirects)
         .build()
 
     /**

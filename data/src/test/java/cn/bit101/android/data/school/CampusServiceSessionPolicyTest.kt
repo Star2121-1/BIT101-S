@@ -1,0 +1,76 @@
+package cn.bit101.android.data.school
+
+import cn.bit101.android.data.repo.base.LoginRefreshResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CampusServiceSessionPolicyTest {
+
+    @Test
+    fun `user-info的302与HTML登录页都判会话失效而非响应改版`() {
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(302, ""),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(200, "<html><body>用户登录</body></html>"),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(200, """{"data":{"uid":null}}"""),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_OUT,
+            CampusServiceSessionPolicy.classifyUserInfo(200, """{"data":{"uid":""}}"""),
+        )
+    }
+
+    @Test
+    fun `user-info已登录与网络或服务端错误严格区分`() {
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.LOGGED_IN,
+            CampusServiceSessionPolicy.classifyUserInfo(200, """{"data":{"uid":"12345"}}"""),
+        )
+        // 5xx / 网络异常绝不能判未登录去撞 CAS
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.TRANSIENT_ERROR,
+            CampusServiceSessionPolicy.classifyUserInfo(502, "<html>Bad Gateway</html>"),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.TRANSIENT_ERROR,
+            CampusServiceSessionPolicy.classifyUserInfo(null, null),
+        )
+        assertEquals(
+            CampusServiceSessionPolicy.SessionState.UNRECOGNIZED,
+            CampusServiceSessionPolicy.classifyUserInfo(200, """{"unexpected":123}"""),
+        )
+    }
+
+    @Test
+    fun `一卡通CAS会话失效识别覆盖两个CAS域名`() {
+        assertTrue(CampusServiceSessionPolicy.isCardSessionInvalid("https://sso.bit.edu.cn/cas/login?service=x"))
+        assertTrue(CampusServiceSessionPolicy.isCardSessionInvalid("https://login.bit.edu.cn/authserver/login?service=x"))
+        assertFalse(CampusServiceSessionPolicy.isCardSessionInvalid("https://dkykt.info.bit.edu.cn/home/openHomePageByCas"))
+        assertFalse(CampusServiceSessionPolicy.isCardSessionInvalid("not a uri"))
+    }
+
+    @Test
+    fun `需交互停手后五分钟内跳过其它子系统密码重登`() {
+        val backoff = CampusServiceSessionPolicy.INTERACTIVE_SKIP_MS
+        assertFalse(CampusServiceSessionPolicy.shouldSkipRenewForInteractive(0L, 10_000_000L))
+        assertTrue(CampusServiceSessionPolicy.shouldSkipRenewForInteractive(1_000_000L, 1_060_000L))
+        assertTrue(CampusServiceSessionPolicy.shouldSkipRenewForInteractive(5_000_000L, 4_999_999L))
+        assertFalse(CampusServiceSessionPolicy.shouldSkipRenewForInteractive(1_000_000L, 1_000_000L + backoff))
+    }
+
+    @Test
+    fun `只有续期成功才重试原请求`() {
+        assertTrue(CampusServiceSessionPolicy.shouldRetryAfterRenew(LoginRefreshResult.SUCCESS))
+        LoginRefreshResult.entries.filter { it != LoginRefreshResult.SUCCESS }.forEach {
+            assertFalse("不该在 $it 后自动重试", CampusServiceSessionPolicy.shouldRetryAfterRenew(it))
+        }
+    }
+}
