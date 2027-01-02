@@ -1,12 +1,10 @@
 package cn.bit101.android.features.index
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -22,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -66,7 +65,6 @@ private fun IndexScreenNavBar(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun IndexScreen(
     mainController: MainController,
@@ -76,11 +74,6 @@ internal fun IndexScreen(
 
     val loginStatus by vm.loginStatusFlow.collectAsState(initial = null)
     val bit101Available by vm.bit101AvailableFlow.collectAsState()
-
-    val state = rememberPagerState(
-        initialPage = indexScreenConfig.initialPage,
-        pageCount = { indexScreenConfig.pages.size }
-    )
 
     val navController = rememberNavController()
 
@@ -109,12 +102,6 @@ internal fun IndexScreen(
     val navEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navEntry?.destination?.route ?: startRoute
 
-    LaunchedEffect(indexScreenConfig) {
-        if (state.currentPage >= indexScreenConfig.pages.size) {
-            state.scrollToPage(indexScreenConfig.initialPage)
-        }
-    }
-
     Scaffold(
         bottomBar = {
             IndexScreenNavBar(
@@ -122,7 +109,15 @@ internal fun IndexScreen(
                 selectedIndex = currentRoute,
                 onSelected = {
                     if (it == currentRoute) return@IndexScreenNavBar
-                    navController.navigate(route = it)
+                    // 标准底栏切换：单实例 + 恢复/保留各 tab 状态；回退栈深度恒为 1，
+                    // 不会「每点一次 tab 压一层」，返回键也不会逐个 tab 倒着走。
+                    navController.navigate(route = it) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             )
         }

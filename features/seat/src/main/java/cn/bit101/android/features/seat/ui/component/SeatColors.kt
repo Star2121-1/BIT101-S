@@ -39,6 +39,19 @@ internal object SeatColors {
      */
     val serverBackButtonMask = Color(0xFF00623C)
 
+    // ── 任务/预约徽标色（原散落在 TaskCards / ReservationCards 各写一份，收拢到唯一来源）──
+    val badgeIdle = Color(0xFF9E9E9E)
+    val badgeRunning = Color(0xFF1565C0)
+    val badgeSuccess = Color(0xFF2E7D32)
+    val badgeFailed = Color(0xFFC62828)
+    val badgeOther = Color(0xFF757575)
+
+    val phaseInUse = Color(0xFF2BD06D)
+    val phaseLeave = Color(0xFFFF8E5D)
+    val phaseStarted = Color(0xFF3B97FB)
+    val phasePending = Color(0xFF2E7D32)
+    val phaseOther = Color(0xFF999999)
+
     fun of(status: SeatStatus): Color = when (status) {
         SeatStatus.AVAILABLE -> available
         SeatStatus.RESERVED -> reserved

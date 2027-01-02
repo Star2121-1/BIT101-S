@@ -31,9 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.bit101.android.features.seat.ui.component.SeatColors
 import cn.bit101.android.features.seat.model.ReservationTask
 import cn.bit101.android.features.seat.model.TaskStatus
 
@@ -189,11 +189,11 @@ internal fun TaskCard(
 internal fun TaskStatusBadge(status: TaskStatus) {
     val (text, key) = TaskListLogic.statusBadge(status)
     val base = when (key) {
-        "idle" -> Color(0xFF9E9E9E)
-        "running" -> Color(0xFF1565C0)
-        "success" -> Color(0xFF2E7D32)
-        "failed" -> Color(0xFFC62828)
-        else -> Color(0xFF757575)
+        "idle" -> SeatColors.badgeIdle
+        "running" -> SeatColors.badgeRunning
+        "success" -> SeatColors.badgeSuccess
+        "failed" -> SeatColors.badgeFailed
+        else -> SeatColors.badgeOther
     }
     Surface(shape = RoundedCornerShape(8.dp), color = base.copy(alpha = 0.15f)) {
         Text(

@@ -67,14 +67,19 @@ internal fun MainApp() {
 
     // 控制器
     val navController = rememberNavController()
-    val mainController = MainController(
-        scope = rememberCoroutineScope(),
-        navController = navController,
-        snackbarHostState = rememberSnackbarState(
-            scope = rememberCoroutineScope()
-        ),
-        imageHostState = rememberImageHostState()
-    )
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = rememberSnackbarState(scope = scope)
+    val imageHostState = rememberImageHostState()
+    // 必须 remember：本函数每次重组都会走一遍，不 remember 会每次 new 一个控制器并向下传，
+    // 让 IndexScreen 整棵子树跟着无谓重组（且持 scope/状态的对象换新身份）。
+    val mainController = remember(navController, scope, snackbarHostState, imageHostState) {
+        MainController(
+            scope = scope,
+            navController = navController,
+            snackbarHostState = snackbarHostState,
+            imageHostState = imageHostState,
+        )
+    }
 
     val systemUiController = rememberSystemUiController()
 
@@ -95,7 +100,8 @@ internal fun MainApp() {
 
     // 版本信息
     val lastVersion = vm.lastVersionFlow.collectAsState(initial = null).value ?: return
-    val appVersion = getAppVersion(ctx)
+    // getAppVersion 走 PackageManager IPC，且版本号在进程生命周期内不变 ⇒ 只查一次。
+    val appVersion = remember(ctx) { getAppVersion(ctx) }
 
     // 显示当前版本信息
     if(lastVersion < appVersion.versionCode) {

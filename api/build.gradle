@@ -27,18 +27,8 @@ dependencies {
     // 本模块是 `java-library`，必须自己声明（否则 src/test 编译不过）
     testImplementation 'junit:junit:4.13.2'
 
-    // 解析 HTML
-    implementation 'org.jsoup:jsoup:1.15.4'
-
-    // 处理 iCal 格式的日历文件
-    implementation("org.mnode.ical4j:ical4j:3.2.11") {
-        // exclude modules which are in conflict with system libraries
-        exclude group: 'commons-logging'
-        exclude group: 'org.json', module: 'json'
-        // exclude groovy because we don't need it
-        exclude group: 'org.codehaus.groovy', module: 'groovy'
-        exclude group: 'org.codehaus.groovy', module: 'groovy-dateutil'
-    }
+    // 已移除 org.jsoup:jsoup 与 org.mnode.ical4j:ical4j：全仓零代码引用（ICS 导出由服务端生成），
+    // 它们此前作为 implementation 白占 APK 运行时 classpath 与一批传递依赖。
 
     api 'com.github.BIT101-dev.BIT-Login:bit-login:v4.0.2'
 }

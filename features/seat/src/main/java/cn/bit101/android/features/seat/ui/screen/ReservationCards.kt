@@ -25,12 +25,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.bit101.android.features.seat.SeatStatusLogic
 import cn.bit101.android.features.seat.SeatViewModel
+import cn.bit101.android.features.seat.ui.component.SeatColors
 import cn.bit101.android.features.seat.model.ReservationRecord
 import java.time.Instant
 import java.time.ZoneId
@@ -59,11 +59,11 @@ internal fun ReservationCard(
         SeatStatusLogic.Phase.OTHER -> record.statusName ?: "已结束"
     }
     val badgeColor = when {
-        phase == SeatStatusLogic.Phase.IN_USE -> Color(0xFF2BD06D)
-        phase == SeatStatusLogic.Phase.LEAVE -> Color(0xFFFF8E5D)
-        phase == SeatStatusLogic.Phase.STARTED -> Color(0xFF3B97FB)
-        phase == SeatStatusLogic.Phase.PENDING -> Color(0xFF2E7D32)
-        else -> Color(0xFF999999)
+        phase == SeatStatusLogic.Phase.IN_USE -> SeatColors.phaseInUse
+        phase == SeatStatusLogic.Phase.LEAVE -> SeatColors.phaseLeave
+        phase == SeatStatusLogic.Phase.STARTED -> SeatColors.phaseStarted
+        phase == SeatStatusLogic.Phase.PENDING -> SeatColors.phasePending
+        else -> SeatColors.phaseOther
     }
     // 签到提示只给「还没刷到卡」的（2 = 还没到时间，4 = 已开始但还没刷）
     val signIn = if (record.needsSignIn) signInRow(record, now) else null

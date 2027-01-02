@@ -2,6 +2,9 @@
 <resources>
 
     <style name="Theme.BIT101" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- 与 values/themes.xml 同一行：v33 重新声明了同名 style，不能丢窗口底色，
+             否则 Android 12+ 深色冷启动会先闪一帧白（windowBackground 回落成浅色 parent）。 -->
+        <item name="android:windowBackground">@color/grid_window_background</item>
         <item name="android:windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
         <item name="android:windowSplashScreenAnimationDuration">50</item>

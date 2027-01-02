@@ -24,6 +24,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +49,6 @@ import cn.bit101.android.features.setting.viewmodel.AboutViewModel
 import cn.bit101.android.features.versions.UpdateDialog
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -388,22 +389,22 @@ internal fun AboutPage(
     val checkUpdateState by vm.checkUpdateStateLiveData.observeAsState()
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         //检测更新
         vm.checkUpdate()
 
-        //读入开源声明
-        MainScope().launch(Dispatchers.IO) {
-            val input = context.assets.open("open_source_licenses.txt")
-            val buffer = ByteArray(input.available())
-            input.read(buffer)
-            input.close()
-            licenses = String(buffer)
+        //读入开源声明（IO 读盘留在 IO 线程，赋值回主线程；复用组合自带作用域而不是新建 MainScope）
+        licenses = withContext(Dispatchers.IO) {
+            runCatching {
+                context.assets.open("open_source_licenses.txt").bufferedReader().use { it.readText() }
+            }.getOrDefault("")
         }
     }
 
-    val appVersion = getAppVersion(context)
+    // getAppVersion 走 PackageManager IPC，版本号进程内不变，别每次重组都查。
+    val appVersion = remember(context) { getAppVersion(context) }
 
     LaunchedEffect(checkUpdateState) {
         if (checkUpdateState is SimpleDataState.Fail) {
@@ -423,7 +424,7 @@ internal fun AboutPage(
         isDetectingUpgrade = checkUpdateState is SimpleDataState.Loading,
 
         onChangeAutoDetectUpgrade = {
-            MainScope().launch {
+            scope.launch {
                 vm.autoDetectUpgrade.set(it)
             }
         },
@@ -431,14 +432,14 @@ internal fun AboutPage(
         onOpenAboutDialog = { showAboutDialog = true },
         onOpenLicenseDialog = { showLicensesDialog = true },
         onExportLog = {
-            MainScope().launch(Dispatchers.IO) {
-                val file = LogExporter.export(context)
-                withContext(Dispatchers.Main) {
-                    if (file != null) {
-                        LogExporter.share(context, file)
-                    } else {
-                        onSnackBar("导出日志失败")
-                    }
+            scope.launch {
+                val file = runCatching {
+                    withContext(Dispatchers.IO) { LogExporter.export(context) }
+                }.getOrNull()
+                if (file != null) {
+                    LogExporter.share(context, file)
+                } else {
+                    onSnackBar("导出日志失败")
                 }
             }
         },

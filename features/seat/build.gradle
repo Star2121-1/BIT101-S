@@ -60,7 +60,9 @@ dependencies {
     ksp "com.google.dagger:hilt-android-compiler:${versions.hilt}"
     implementation "androidx.hilt:hilt-navigation-compose:1.1.0"
 
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // 实际解析版本由 cookie-store-okhttp 传递到 5.3.2（cache 中同时存在 3.14.9/5.3.2）；
+    // 原写 4.12.0 既不在缓存里也与 CHANGES v1.12.4 的 OkHttp 5 行为描述矛盾，这里对齐真实版本。
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
     implementation "com.google.accompanist:accompanist-webview:0.31.2-alpha"
     // 座位底图来自服务端（/api/seat/map 给的 1920×1080 图），用 Coil 加载并按状态缓存

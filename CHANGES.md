@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
+| `v1.12.7` | 01-03 | 全应用审计后的第一批优化：release 开 R8 压缩/混淆/资源裁剪（mapping.txt 保留）、删死依赖 jsoup/ical4j、友盟版本锁死、App 启动 Conscrypt 仅 Android 8/9 注册、暗色冷启动 Android 12+ 白闪修复（v31/v33 主题补 windowBackground）、底栏切页改单实例+状态保留（不再叠回退栈）、MainApp 控制器/版本号 remember、删 37 个死测试与死资源、ImageDownloader/CAS WebView/AboutPage 协程与资源泄漏修复、座位徽标色收拢唯一来源 |
 | `v1.12.6` | 12-28 | 修馆藏找书弹窗点搜索后软键盘偶发不收起（Dialog 独立 windowToken 显式收起 + force clearFocus + 结果区 imePadding，点筛选/单本/返回同样收起）；课表颜色副标题改为从配色族枚举派生（补上跟随外观、北理蓝 12 色） |
 | `v1.12.5` | 12-27 | 新增图书馆「馆藏找书」（题名/作者/ISBN/索书号检索 + 各册位置与在架状态，严格区分在架与服务台待取）；卡/馆未登录加「短信验证快速恢复」（用户主动点才触发验证，复用全局输码弹窗） |
 | `v1.12.4` | 12-27 | 修座位页「加载校区信息失败：unexpected domain: .bit.edu.cn」——OkHttp 5 拒收带前导点 domain，SeatCookieJar 归一化 + 单条容错；`SsoAwareCookieJar` 补前导点剥除 |
@@ -37,6 +38,30 @@
 | `v1.9.54` | 10-12 | 「现在去哪儿自习」上线 |
 
 > 更早的段落在下方依次排列（`v1.9.53` → `2026-08-29`）。
+
+## 2027-01-03 v1.12.7：全应用审计第一批优化（包体/启动/健壮性/死代码）
+
+> 全应用只读审计（子代理）结论落地第一批：全部低风险项 + 部分运行时健壮性。
+> 明确不做：Rust/NDK 下沉、C++ 重写、自研加密/风控（应用无计算密集核心，耗时在 IO/渲染，收益 <1% 且破坏现有 JVM 单测体系）；换正式签名/新增精确闹钟权限（需用户拍板）。
+
+- **包体/构建**：
+  - `app/build.gradle` release 开启 `minifyEnabled true` + `shrinkResources true`（此前 dex 未压缩 62MB / 包 ~24MB）；`app/proguard-rules.pro` 由空模板改为项目保留规则（`cn.bit101.api.**` Retrofit+Gson 模型、@Keep、Room 实体、枚举/Parcelable、友盟 `com.umeng/com.efs/org.repackage`、Conscrypt、Tink 警告抑制）。映射文件 `app/build/outputs/mapping/release/mapping.txt` 归档到 `bit101-audit/evidence-v1.12.1-20261227/`。
+  - `api/build.gradle` 删除零引用的 `org.jsoup:jsoup` 与 `org.mnode.ical4j:ical4j`（含传递依赖）。
+  - 友盟依赖由 `+` 锁为实际解析版本：common `10.0.2` / asms `1.8.7.2` / apm `2.1.0`。
+  - 移除误放 `implementation` 的 `androidx.test:core-ktx` / `ext:junit-ktx`（主代码零引用，仅白占 APK）。
+  - `features/seat` 的 okhttp 声明由 4.12.0 对齐为实际解析的 5.3.2。
+  - 删未引用资源：`widget/strings.xml` 9 条、`ic_launcher_round` 6 个文件。
+- **启动**：`App.onCreate` 的 Conscrypt Provider 仅在 `Build.VERSION.SDK_INT < 29` 注册（Android 10+ 系统已内置更新的 TLS1.3 实现，省掉新机启动加载 2.9MB native 库）。
+- **UI/流程**：
+  - 修 Android 12+ 深色冷启动白闪：`values-v31/themes.xml`、`values-v33/themes.xml` 重新声明 `Theme.BIT101` 时丢了 `windowBackground`，补齐 `@color/grid_window_background`。
+  - 底栏切页改标准单实例 + `saveState/restoreState` + `launchSingleTop`（原先每点一次 tab 压一层，返回键逐个 tab 倒退）；删 IndexScreen 里未接 Pager 的死 `rememberPagerState` 及其 LaunchedEffect。
+  - `MainApp`：`MainController` 与 `getAppVersion` 加 `remember`（原先每次重组 new 控制器并做一次 PackageManager IPC）。
+  - 座位任务/预约徽标色收拢进 `SeatColors`（原 TaskCards/ReservationCards 各写一份硬编码）。
+- **健壮性/资源**：
+  - `ImageDownloader`：每次下载新建 ContentValues（原共享实例并发互相覆盖）、`Response.use` + HTTP 码校验、失败清理 MediaStore 半成品条目、去多余 `async{}.await()`、无扩展名 URL 不再把整条 URL 当后缀；复用带 SupervisorJob 的作用域，回调切回主线程。
+  - `CasLoginScreen`：AndroidView `onRelease` 销毁 WebView（防空转/泄漏）；两处裸 `CoroutineScope(SupervisorJob()).launch` 改 `viewModelScope.launch(Dispatchers.IO)` + `runCatching`（异常不再崩登录页）。
+  - `AboutPage`/`DDLSchedule`：`MainScope()` 改为 `rememberCoroutineScope()`；AboutPage 读开源声明改 `withContext(IO)` 并在 `LaunchedEffect` 内（可取消）。
+- **死测试**：删除 36 个零断言 `ExampleUnitTest/ExampleInstrumentedTest` 与整段注释掉的 `DatabaseTest.kt`。
 
 ## 2026-12-28 v1.12.6：馆藏找书键盘收起 + 课表颜色副标题补齐
 

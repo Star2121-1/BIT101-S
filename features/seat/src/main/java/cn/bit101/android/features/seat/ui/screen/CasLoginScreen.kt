@@ -41,9 +41,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import cn.bit101.android.features.common.MainController
 import cn.bit101.android.features.common.utils.InAppWebUrls
 import cn.bit101.android.features.seat.SeatViewModel
-import kotlinx.coroutines.CoroutineScope
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -140,8 +139,10 @@ fun CasLoginScreen(
                                     val now = System.currentTimeMillis()
                                     if (now - lastSyncedAt > 2_000L) {
                                         lastSyncedAt = now
-                                        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-                                            viewModel.syncAndExchange(ticket = null)
+                                        // 跟随 ViewModel 生命周期，不另起不可取消的裸 scope；同步失败只记不崩登录页
+                                        viewModel.viewModelScope.launch(Dispatchers.IO) {
+                                            runCatching { viewModel.syncAndExchange(ticket = null) }
+                                                .onFailure { SeatLog.d(TAG, "syncAndExchange(null) failed: ${it.message}") }
                                         }
                                     }
                                 }
@@ -159,8 +160,9 @@ fun CasLoginScreen(
                                     val ticket = extractTicket(url)
                                     if (ticket != null) {
                                         SeatLog.d(TAG, "extracted cas ticket: ${SeatLog.mask(ticket)}")
-                                        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-                                            viewModel.syncAndExchange(ticket)
+                                        viewModel.viewModelScope.launch(Dispatchers.IO) {
+                                            runCatching { viewModel.syncAndExchange(ticket) }
+                                                .onFailure { SeatLog.d(TAG, "syncAndExchange(ticket) failed: ${it.message}") }
                                         }
                                         return true
                                     }
@@ -200,6 +202,16 @@ fun CasLoginScreen(
                                 loadUrl("$SEATLIB_BASE/")
                             }
                         }
+                    }
+                },
+                // 页面销毁/切回密码登录时释放 WebView，避免 Activity 泄漏与后台 JS 定时器空转
+                onRelease = { webView ->
+                    runCatching {
+                        webView.stopLoading()
+                        webView.loadUrl("about:blank")
+                        webView.clearHistory()
+                        webView.removeAllViews()
+                        webView.destroy()
                     }
                 }
             )

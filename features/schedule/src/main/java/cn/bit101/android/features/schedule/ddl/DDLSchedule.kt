@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,6 @@ import cn.bit101.android.features.common.GotoRequest
 import cn.bit101.android.features.common.MainController
 import cn.bit101.android.features.common.component.PageFab
 import cn.bit101.android.features.common.nav.NavDest
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 /**
@@ -61,6 +61,9 @@ internal fun DDLSchedule(
     active: Boolean,
     vm: DDLScheduleViewModel = hiltViewModel()
 ) {
+    // 跟随组合生命周期的协程作用域（替代原先每次点击 new 一个不可取消的 MainScope()）
+    val scope = rememberCoroutineScope()
+
     // 编辑日程弹窗
     val showEditDialog = remember { mutableStateOf(false) }
     var editData: DDLScheduleEntity? by remember { mutableStateOf(null) }
@@ -95,7 +98,7 @@ internal fun DDLSchedule(
             onLexue = {
                 showPlatformDialog.value = false
                 // 乐学地址要按「校内 / 校外」选表（读设置是挂起调用）→ 起个协程再开
-                MainScope().launch { mainController.openWebPage(vm.lexueHomeUrl()) }
+                scope.launch { mainController.openWebPage(vm.lexueHomeUrl()) }
             },
         )
     }
@@ -112,11 +115,14 @@ internal fun DDLSchedule(
         ) {
             var loading by remember { mutableStateOf(false) }
             Button(enabled = !loading, onClick = {
-                MainScope().launch {
+                scope.launch {
                     loading = true
-                    vm.updateLexueCalendarUrl()
-                    vm.updateLexueCalendar()
-                    loading = false
+                    try {
+                        vm.updateLexueCalendarUrl()
+                        vm.updateLexueCalendar()
+                    } finally {
+                        loading = false
+                    }
                 }
             }) {
                 if (loading) CircularProgressIndicator(

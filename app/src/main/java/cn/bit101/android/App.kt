@@ -1,6 +1,7 @@
 package cn.bit101.android
 
 import android.app.Application
+import android.os.Build
 import cn.bit101.android.features.notify.NotifyAppStartup
 import cn.bit101.android.features.seat.SeatAppStartup
 import cn.bit101.android.features.widget.WidgetAppStartup
@@ -19,8 +20,12 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // 将打包的 Conscrypt 设为默认安全提供者，使旧系统支持 TLS 1.3
-        Security.insertProviderAt(Conscrypt.newProvider(), 1)
+        // 将打包的 Conscrypt 设为默认安全提供者，使旧系统支持 TLS 1.3。
+        // Android 10+ 系统已内置支持 TLS 1.3 的 Conscrypt，且版本比打包的 2.6.1 新；
+        // 仅在旧系统（8/9）才需要注册，省掉新机上启动时加载 2.9MB native 库的开销。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            runCatching { Security.insertProviderAt(Conscrypt.newProvider(), 1) }
+        }
 
         // 友盟初始化
         UMConfigure.preInit(this, "64692214ba6a5259c455c4ed", "BIT101")
